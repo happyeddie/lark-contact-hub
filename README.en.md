@@ -51,7 +51,8 @@ lark-cli config init --new
 Works on **macOS (Apple Silicon / Intel)** and **Windows (x64 / ARM64)**. On first launch, the cross-platform launcher automatically downloads and caches the matching prebuilt binary from GitHub Releases:
 
 ```bash
-codex plugin marketplace add levelio/lark-contact-hub
+codex plugin marketplace add levelio/lark-contact-hub --ref main
+codex plugin add lark-contact-hub@lark-contact-hub
 ```
 
 > Workspace admins can also import `levelio/lark-contact-hub` in the OpenAI Admin Console (`Workspace > Plugins > Import marketplace`) for automatic team-wide distribution and updates.

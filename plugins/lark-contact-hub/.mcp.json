@@ -2,7 +2,24 @@
   "mcpServers": {
     "feishu": {
       "command": "node",
-      "args": ["./bin/launcher.mjs"]
+      "args": ["./bin/launcher.mjs"],
+      "cwd": ".",
+      "startup_timeout_sec": 60,
+      "env_vars": [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_CACHE_HOME",
+        "PATH",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "LARK_CONTACT_HUB_BIN",
+        "LARK_CONTACT_HUB_RELEASE_BASE",
+        "LARK_HUB_DATA_DIR"
+      ]
     }
   }
 }

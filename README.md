@@ -51,7 +51,8 @@ lark-cli config init --new
 支持 **macOS（Apple Silicon / Intel）** 与 **Windows（x64 / ARM64）**，首次启动会自动从 GitHub Releases 下载对应平台的预编译单二进制并缓存到本地：
 
 ```bash
-codex plugin marketplace add levelio/lark-contact-hub
+codex plugin marketplace add levelio/lark-contact-hub --ref main
+codex plugin add lark-contact-hub@lark-contact-hub
 ```
 
 > 团队管理员也可在 OpenAI Admin Console（`Workspace > Plugins > Import marketplace`）直接导入 `levelio/lark-contact-hub`，全员可见并自动同步更新。
