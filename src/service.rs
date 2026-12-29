@@ -1,0 +1,602 @@
+use crate::config::{AppConfig, MessageFormat, ResolvedLang, load_config, save_config};
+use crate::feishu::{
+    AuthStatus, ConversationTarget, DeviceLoginStart, LarkBackend, ReadConversationResult,
+    SendMessageResult,
+};
+use crate::store::{
+    CandidateKind, CandidateRow, DirectoryStore, PersonRecord, RefKind, SearchScope, now_ms,
+    parse_ref,
+};
+use anyhow::{Result, bail};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+const LIVE_SYNC_MIN_GAP_MS: i64 = 20_000;
+const FULL_SYNC_TTL_MS: i64 = 15 * 60 * 1000;
+
+pub struct HubService {
+    pub data_dir: PathBuf,
+    config: RwLock<AppConfig>,
+    host_locale: RwLock<Option<String>>,
+    pub store: DirectoryStore,
+    pub backend: LarkBackend,
+    live_sync_in_flight: AtomicBool,
+    last_live_sync_ms: AtomicI64,
+}
+
+impl HubService {
+    pub fn new(data_dir: PathBuf) -> Arc<Self> {
+        let cfg = load_config(&data_dir);
+        let store = DirectoryStore::open(&data_dir);
+        let backend = LarkBackend::new(data_dir.clone());
+        Arc::new(Self {
+            data_dir,
+            config: RwLock::new(cfg),
+            host_locale: RwLock::new(None),
+            store,
+            backend,
+            live_sync_in_flight: AtomicBool::new(false),
+            last_live_sync_ms: AtomicI64::new(0),
+        })
+    }
+
+    pub fn set_host_locale(&self, locale: &str) {
+        let trimmed = locale.trim();
+        if !trimmed.is_empty() {
+            *self.host_locale.write().unwrap() = Some(trimmed.to_string());
+        }
+    }
+
+    pub fn resolved_lang(&self) -> ResolvedLang {
+        let lang = self.config.read().unwrap().language;
+        let host = self.host_locale.read().unwrap().clone();
+        lang.resolve(host.as_deref())
+    }
+
+    pub fn config(&self) -> AppConfig {
+        self.config.read().unwrap().clone()
+    }
+
+    pub fn update_config<F: FnOnce(&mut AppConfig)>(&self, f: F) -> Result<AppConfig> {
+        let updated = {
+            let mut g = self.config.write().unwrap();
+            f(&mut g);
+            g.clone()
+        };
+        save_config(&self.data_dir, &updated)?;
+        Ok(updated)
+    }
+
+    pub fn self_open_id(&self) -> Option<String> {
+        self.store.self_open_id()
+    }
+
+    /// Background startup warmup + near-real-time periodic sync loop:
+    /// - Runs a fast top-active + latest-message refresh on startup and every 45s while authorized.
+    /// - Runs a full directory sync whenever full cache is older than 15 minutes.
+    pub async fn run_background_sync_loop(self: Arc<Self>) {
+        let st = self.auth_status().await;
+        if let Some(ref oid) = st.user_open_id {
+            self.store.set_self_open_id(oid);
+        }
+        if st.authorized {
+            if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
+                let _ = self.sync_directory().await;
+            } else {
+                self.refresh_live_recent(18).await;
+            }
+        }
+
+        let mut tick = tokio::time::interval(Duration::from_secs(45));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        tick.tick().await; // skip immediate first tick (already warmed up above)
+
+        loop {
+            tick.tick().await;
+            if self.self_open_id().is_none() {
+                let st = self.auth_status().await;
+                if !st.authorized {
+                    continue;
+                }
+            }
+            if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
+                let _ = self.sync_directory().await;
+            } else {
+                self.refresh_live_recent(18).await;
+            }
+        }
+    }
+
+    /// Lightweight near-real-time sync (deduplicated via `live_sync_in_flight`):
+    /// fetches only page 1 (top 30 active chats) + latest 1 message for top `preview_count` chats.
+    pub async fn refresh_live_recent(&self, preview_count: usize) {
+        if self
+            .live_sync_in_flight
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let cfg = self.config();
+        if let Ok(top) = self
+            .backend
+            .list_recent_conversations_paged(&cfg, 1, 30)
+            .await
+        {
+            self.store.apply_live_top_conversations(top);
+        }
+        self.refresh_recent_previews(preview_count).await;
+        self.last_live_sync_ms.store(now_ms(), Ordering::Release);
+        self.live_sync_in_flight.store(false, Ordering::Release);
+    }
+
+    fn live_sync_stale(&self) -> bool {
+        let last = self.last_live_sync_ms.load(Ordering::Acquire);
+        now_ms() - last >= LIVE_SYNC_MIN_GAP_MS
+    }
+
+    pub async fn auth_status(&self) -> AuthStatus {
+        let cfg = self.config();
+        let st = self.backend.auth_status(&cfg).await;
+        if let Some(ref oid) = st.user_open_id {
+            self.store.set_self_open_id(oid);
+        }
+        st
+    }
+
+    pub async fn start_login(&self, extra_scopes: Option<&str>) -> Result<DeviceLoginStart> {
+        let cfg = self.config();
+        self.backend.start_login(&cfg, extra_scopes).await
+    }
+
+    pub async fn poll_device_login(&self, device_code: &str) -> Result<Value> {
+        let cfg = self.config();
+        let res = self.backend.poll_device_login(&cfg, device_code).await?;
+        let _ = self.auth_status().await;
+        Ok(res)
+    }
+
+    /// Instant local candidate search (zero network latency).
+    pub fn local_candidates(&self, query: &str, scope: SearchScope) -> Vec<CandidateRow> {
+        self.store.query_candidates(query, scope, 30)
+    }
+
+    /// Fast Codex composer `@-mention` search with a 260ms online soft-budget so
+    /// the composer popup stays under 300ms while warming the local cache in the background.
+    pub async fn mention_search(self: &Arc<Self>, query: &str) -> Vec<CandidateRow> {
+        let trimmed = query.trim();
+        let local = self.store.query_candidates(trimmed, SearchScope::All, 20);
+
+        if trimmed.is_empty() || trimmed == "#" {
+            if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
+                let svc = Arc::clone(self);
+                tokio::spawn(async move {
+                    let _ = svc.sync_directory().await;
+                });
+            } else if self.live_sync_stale() {
+                let svc = Arc::clone(self);
+                tokio::spawn(async move {
+                    svc.refresh_live_recent(18).await;
+                });
+            }
+            return local;
+        }
+
+        // Race online hybrid search against a tight 260ms budget; if slower, return local
+        // hits immediately while letting the background query finish warming the cache.
+        let svc = Arc::clone(self);
+        let q_owned = trimmed.to_string();
+        let handle = tokio::spawn(async move { svc.search_hybrid(&q_owned, SearchScope::All).await });
+
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            if let Ok(Ok(merged)) = handle.await {
+                let _ = tx.send(merged);
+            }
+        });
+
+        match tokio::time::timeout(Duration::from_millis(260), rx).await {
+            Ok(Ok(merged)) if !merged.is_empty() => merged.into_iter().take(20).collect(),
+            _ => local,
+        }
+    }
+
+    /// Full-coverage hybrid search: runs online user search (internal + external)
+    /// AND group search in parallel for non-empty queries, merges into local cache, and
+    /// returns the combined ranked list.
+    pub async fn search_hybrid(
+        &self,
+        query: &str,
+        scope: SearchScope,
+    ) -> Result<Vec<CandidateRow>> {
+        let cfg = self.config();
+        let trimmed = query.trim();
+        let (effective_scope, text) = if let Some(rest) = trimmed.strip_prefix('#') {
+            (SearchScope::Chats, rest.trim())
+        } else {
+            (scope, trimmed)
+        };
+
+        if text.is_empty() {
+            if !self.store.chats_fresh(10 * 60 * 1000) {
+                let _ = self.sync_directory().await;
+            }
+            return Ok(self.store.query_candidates(query, scope, 30));
+        }
+
+        let want_people = effective_scope != SearchScope::Chats;
+        let want_chats = effective_scope != SearchScope::People;
+
+        let (people_res, chats_res) = tokio::join!(
+            async {
+                if want_people {
+                    self.backend.search_users_online(&cfg, text).await
+                } else {
+                    Ok(vec![])
+                }
+            },
+            async {
+                if want_chats {
+                    self.backend.search_chats_online(&cfg, text).await
+                } else {
+                    Ok(vec![])
+                }
+            }
+        );
+
+        let mut any_error: Option<anyhow::Error> = None;
+        match people_res {
+            Ok(users) => {
+                self.store.merge_people(users);
+            }
+            Err(e) => any_error = Some(e),
+        }
+        match chats_res {
+            Ok(chats) => {
+                self.store.merge_chats(chats);
+            }
+            Err(e) if any_error.is_none() => any_error = Some(e),
+            Err(_) => {}
+        }
+
+        let merged = self.store.query_candidates(query, scope, 30);
+        if merged.is_empty()
+            && let Some(err) = any_error
+        {
+            return Err(err);
+        }
+        Ok(merged)
+    }
+
+    /// Sync recent Feishu conversations (unified active-time order across BOTH people and groups)
+    /// plus chatted-user profile metadata (department, email, external flag).
+    pub async fn sync_directory(&self) -> Result<(usize, usize)> {
+        let cfg = self.config();
+        let (recent_res, chatted_res) = tokio::join!(
+            self.backend.list_recent_conversations(&cfg),
+            self.backend.list_chatted_users(&cfg)
+        );
+        match recent_res {
+            Ok(recent) if !recent.is_empty() => {
+                self.store.apply_recent_conversations(recent);
+            }
+            Ok(_) | Err(_) => {
+                if let Ok(chats) = self.backend.search_chats_online(&cfg, "").await {
+                    self.store.apply_chats(chats);
+                } else if let Err(e) = recent_res {
+                    let (p, c) = self.store.counts();
+                    if p == 0 && c == 0 {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        if let Ok(people) = chatted_res {
+            self.store.merge_people(people);
+        }
+        self.refresh_recent_previews(28).await;
+        self.last_live_sync_ms.store(now_ms(), Ordering::Release);
+        Ok(self.store.counts())
+    }
+
+    /// Concurrently fetch the single latest message (preview + timestamp) for the top
+    /// `max_chats` recently active conversations with bounded concurrency so `@飞书通讯`
+    /// renders instant cached previews like `[图片]  19:02`.
+    pub async fn refresh_recent_previews(&self, max_chats: usize) {
+        let cfg = self.config();
+        let chat_ids = self.store.top_recent_chat_ids(max_chats);
+        if chat_ids.is_empty() {
+            return;
+        }
+        let sem = Arc::new(tokio::sync::Semaphore::new(6));
+        let mut set = tokio::task::JoinSet::new();
+        for cid in chat_ids {
+            let permit_sem = Arc::clone(&sem);
+            let cfg_clone = cfg.clone();
+            let backend_dir = self.data_dir.clone();
+            set.spawn(async move {
+                let _permit = permit_sem.acquire().await.ok()?;
+                let backend = LarkBackend::new(backend_dir);
+                match tokio::time::timeout(
+                    Duration::from_secs(4),
+                    backend.fetch_latest_message(&cfg_clone, &cid),
+                )
+                .await
+                {
+                    Ok(Ok(Some((preview, ts)))) => Some((cid, preview, ts)),
+                    _ => None,
+                }
+            });
+        }
+        let mut updates = Vec::new();
+        while let Some(res) = set.join_next().await {
+            if let Ok(Some(item)) = res {
+                updates.push(item);
+            }
+        }
+        self.store.update_last_messages(updates);
+    }
+
+    pub async fn resolve_target(&self, raw: &str) -> Result<ConversationTarget> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            bail!("目标不能为空");
+        }
+        if let Some(parsed) = parse_ref(trimmed) {
+            return Ok(self.target_from_id(parsed.kind, &parsed.id));
+        }
+        if trimmed.starts_with("ou_") {
+            return Ok(self.target_from_id(RefKind::Person, trimmed));
+        }
+        if trimmed.starts_with("oc_") {
+            return Ok(self.target_from_id(RefKind::Chat, trimmed));
+        }
+
+        let candidates = self.search_hybrid(trimmed, SearchScope::All).await?;
+        let exact: Vec<&CandidateRow> = candidates.iter().filter(|r| r.name == trimmed).collect();
+        let pool: Vec<&CandidateRow> = if !exact.is_empty() {
+            exact
+        } else {
+            candidates.iter().collect()
+        };
+        if pool.is_empty() {
+            bail!("找不到飞书里的「{trimmed}」");
+        }
+        if pool.len() > 1 {
+            let list = pool
+                .iter()
+                .take(8)
+                .map(|r| {
+                    let dept = r
+                        .department
+                        .as_deref()
+                        .map(|d| format!("·{d}"))
+                        .unwrap_or_default();
+                    format!("{}{}（{}）", r.name, dept, r.ref_uri)
+                })
+                .collect::<Vec<_>>()
+                .join("、");
+            bail!("「{trimmed}」匹配到多个对象：{list}。请明确指定其中一个引用。");
+        }
+        let chosen = pool[0];
+        let kind = match chosen.kind {
+            CandidateKind::Person => RefKind::Person,
+            CandidateKind::Chat => RefKind::Chat,
+        };
+        Ok(self.target_from_id(kind, &chosen.id))
+    }
+
+    fn target_from_id(&self, kind: RefKind, id: &str) -> ConversationTarget {
+        match kind {
+            RefKind::Person => {
+                let p = self.store.person(id);
+                ConversationTarget {
+                    kind: RefKind::Person,
+                    id: id.to_string(),
+                    name: p
+                        .as_ref()
+                        .map(|x| x.name.clone())
+                        .unwrap_or_else(|| id.to_string()),
+                    department: p.as_ref().and_then(|x| x.department.clone()),
+                    member_count: None,
+                    is_external: p.as_ref().map(|x| x.is_external).unwrap_or(false),
+                    p2p_chat_id: p.as_ref().and_then(|x| x.p2p_chat_id.clone()),
+                }
+            }
+            RefKind::Chat => {
+                let c = self.store.chat(id);
+                ConversationTarget {
+                    kind: RefKind::Chat,
+                    id: id.to_string(),
+                    name: c
+                        .as_ref()
+                        .map(|x| x.name.clone())
+                        .unwrap_or_else(|| id.to_string()),
+                    department: None,
+                    member_count: c.as_ref().and_then(|x| x.member_count),
+                    is_external: c.as_ref().map(|x| x.is_external).unwrap_or(false),
+                    p2p_chat_id: None,
+                }
+            }
+        }
+    }
+
+    pub async fn read_conversation(
+        &self,
+        target_raw: &str,
+        limit: Option<usize>,
+    ) -> Result<ReadConversationResult> {
+        let cfg = self.config();
+        let target = self.resolve_target(target_raw).await?;
+        let self_oid = match self.self_open_id() {
+            Some(oid) => Some(oid),
+            None => self.auth_status().await.user_open_id,
+        };
+        let mut names: HashMap<String, String> = self
+            .store
+            .all_people()
+            .into_iter()
+            .map(|p| (p.open_id, p.name))
+            .collect();
+
+        if target.kind == RefKind::Chat
+            && let Ok(members) = self.backend.list_chat_members(&cfg, &target.id).await
+        {
+            for m in &members {
+                names.insert(m.open_id.clone(), m.name.clone());
+            }
+            self.store.merge_people(members);
+        }
+
+        let eff_limit = limit.unwrap_or(cfg.default_limit).clamp(1, 100);
+        let res = self
+            .backend
+            .read_conversation(
+                &cfg,
+                target.clone(),
+                eff_limit,
+                &names,
+                self_oid.as_deref(),
+            )
+            .await?;
+
+        if target.kind == RefKind::Chat {
+            self.store.touch_chat(&target.id, Some(&target.name));
+            if let (Some(preview), Some(ts)) =
+                (res.last_message_preview.clone(), res.last_message_at)
+            {
+                self.store
+                    .update_last_messages(vec![(target.id.clone(), preview, ts)]);
+            }
+        } else {
+            self.store.touch_person(
+                &target.id,
+                Some(&target.name),
+                res.resolved_chat_id.as_deref(),
+            );
+            if let (Some(cid), Some(preview), Some(ts)) = (
+                res.resolved_chat_id.clone(),
+                res.last_message_preview.clone(),
+                res.last_message_at,
+            ) {
+                self.store.update_last_messages(vec![(cid, preview, ts)]);
+            }
+        }
+        Ok(res)
+    }
+
+    pub async fn send_message(
+        &self,
+        target_raw: &str,
+        text: Option<&str>,
+        card: Option<Value>,
+        requested_format: Option<&str>,
+    ) -> Result<SendMessageResult> {
+        let cfg = self.config();
+        let trimmed_text = text.map(|s| s.trim()).filter(|s| !s.is_empty());
+
+        let normalized_card: Option<Value> = match card {
+            Some(Value::String(s)) => {
+                let s = s.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    let parsed: Value = serde_json::from_str(s)
+                        .map_err(|e| anyhow::anyhow!("card 不是合法的 JSON：{e}"))?;
+                    Some(parsed)
+                }
+            }
+            Some(Value::Null) => None,
+            Some(v) => Some(v),
+            None => None,
+        };
+
+        let (card_json_str, card_preview) = if let Some(mut val) = normalized_card {
+            let Some(obj) = val.as_object_mut() else {
+                bail!("card 必须是飞书卡片 JSON 对象");
+            };
+            if !obj.contains_key("body")
+                && !obj.contains_key("elements")
+                && !obj.contains_key("header")
+            {
+                bail!("card 缺少 body / elements / header 字段，请传入合法的飞书卡片 JSON");
+            }
+            if obj.contains_key("body") && !obj.contains_key("schema") {
+                obj.insert("schema".into(), Value::String("2.0".into()));
+            }
+            let title = obj
+                .get("header")
+                .and_then(|h| h.pointer("/title/content"))
+                .and_then(|t| t.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(|t| format!("[卡片] {t}"));
+            let serialized = serde_json::to_string(&val)?;
+            (Some(serialized), title)
+        } else {
+            (None, None)
+        };
+
+        let format = if card_json_str.is_some() {
+            MessageFormat::Card
+        } else {
+            requested_format
+                .and_then(MessageFormat::parse_loose)
+                .unwrap_or(MessageFormat::Text)
+        };
+
+        if card_json_str.is_none() && trimmed_text.is_none() {
+            bail!("消息内容是空的（请提供 text 或 card）");
+        }
+
+        let target = self.resolve_target(target_raw).await?;
+        let sent = self
+            .backend
+            .send_message(
+                &cfg,
+                target.clone(),
+                trimmed_text,
+                card_json_str.as_deref(),
+                format,
+            )
+            .await?;
+
+        let sent_now = now_ms();
+        let preview = card_preview
+            .or_else(|| {
+                trimmed_text.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+            })
+            .unwrap_or_else(|| "[卡片]".to_string());
+        if target.kind == RefKind::Chat {
+            self.store.touch_chat(&target.id, Some(&target.name));
+            self.store
+                .update_last_messages(vec![(target.id.clone(), preview, sent_now)]);
+        } else {
+            self.store
+                .touch_person(&target.id, Some(&target.name), sent.chat_id.as_deref());
+            if let Some(ref cid) = sent.chat_id.as_ref().or(target.p2p_chat_id.as_ref()) {
+                self.store
+                    .update_last_messages(vec![((*cid).clone(), preview, sent_now)]);
+            }
+        }
+        Ok(sent)
+    }
+
+    pub async fn list_chat_members(
+        &self,
+        target_raw: &str,
+    ) -> Result<(ConversationTarget, Vec<PersonRecord>)> {
+        let cfg = self.config();
+        let target = self.resolve_target(target_raw).await?;
+        if target.kind != RefKind::Chat {
+            bail!("「{}」不是群聊，无法列出群成员", target.name);
+        }
+        let members = self.backend.list_chat_members(&cfg, &target.id).await?;
+        self.store.merge_people(members.clone());
+        Ok((target, members))
+    }
+}

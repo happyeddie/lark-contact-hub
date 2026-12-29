@@ -1,0 +1,8 @@
+/target
+/bin
+/dist
+plugins/lark-contact-hub/bin/lark-contact-hub
+plugins/lark-contact-hub/bin/lark-contact-hub.exe
+plugins/lark-contact-hub/bin/lark-contact-hub-*
+.DS_Store
+*.log

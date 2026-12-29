@@ -1,0 +1,38 @@
+{
+  "name": "lark-contact-hub",
+  "version": "0.1.0",
+  "description": "Search Feishu/Lark contacts and groups inline in Codex composer via @-mentions (with Chinese pinyin & unified recency), read chats, and send messages as yourself via lark-cli.",
+  "license": "MIT",
+  "keywords": [
+    "feishu",
+    "lark",
+    "contacts",
+    "mentions",
+    "chat",
+    "pinyin",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "LarkContact",
+    "shortDescription": "在 Codex 输入框内通过 @LarkContact 搜索飞书联系人与群聊，读取并发送个人消息",
+    "longDescription": "单二进制 Rust MCP Server + Codex 插件：支持 OpenAI Composer @-Mentions 协议、中文拼音/首字母毫秒级搜索、个人与群聊按最新消息活跃时间混排、可视化拖拽定制候选行显示，以及以本人身份读取与发送飞书消息（复用本机 lark-cli 登录态）。",
+    "developerName": "Lark Contact Hub",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "看看刚才选中的联系人最近给我发了什么消息",
+      "帮我给飞书上的项目对接群总结一下今天的进展并发送",
+      "检查一下我本机的飞书授权状态"
+    ],
+    "brandColor": "#3370FF",
+    "composerIcon": "./assets/feishu.svg",
+    "logo": "./assets/feishu.svg",
+    "screenshots": []
+  }
+}

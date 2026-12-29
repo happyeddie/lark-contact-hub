@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cargo check & test
+        run: |
+          cargo check --all-targets
+          cargo test
+
+      - name: Setup Node & validate launcher syntax
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check launcher.mjs and JSON manifests
+        shell: bash
+        run: |
+          node --check plugins/lark-contact-hub/bin/launcher.mjs
+          node -e '
+            const fs = require("fs");
+            const mp = JSON.parse(fs.readFileSync(".agents/plugins/marketplace.json", "utf8"));
+            const pj = JSON.parse(fs.readFileSync("plugins/lark-contact-hub/.codex-plugin/plugin.json", "utf8"));
+            const mcp = JSON.parse(fs.readFileSync("plugins/lark-contact-hub/.mcp.json", "utf8"));
+            if (!mp.plugins?.[0]?.source?.path) throw new Error("invalid marketplace.json");
+            if (!pj.version) throw new Error("invalid plugin.json");
+            if (!mcp.mcpServers?.feishu) throw new Error("invalid .mcp.json");
+            console.log("Manifests OK:", pj.name, pj.version);
+          '

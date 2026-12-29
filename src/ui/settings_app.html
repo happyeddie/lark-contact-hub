@@ -1,0 +1,1538 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Feishu · Auth & Settings</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --sidebar: #fafafa;
+    --card: #ffffff;
+    --muted-bg: #f4f4f5;
+    --zone-bg: #f8f8fa;
+    --border: #e4e4e7;
+    --fg: #09090b;
+    --muted: #71717a;
+    --primary: #3370ff;
+    --primary-hover: #2563eb;
+    --green: #16a34a;
+    --amber: #d97706;
+    --red: #dc2626;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101114;
+      --sidebar: #14161b;
+      --card: #16181d;
+      --muted-bg: #1f2229;
+      --zone-bg: #1b1e25;
+      --border: rgba(255,255,255,0.09);
+      --fg: #f4f4f5;
+      --muted: #8f96a3;
+      --primary: #4c82ff;
+      --primary-hover: #3b71f5;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: 100%; max-width: 720px; margin: 0 auto; padding: 14px 16px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px; background: var(--primary);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { font-size: 11.5px; color: var(--muted); }
+  .sec-row { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sec-label { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--muted); }
+  .card { border: 1px solid var(--border); border-radius: 10px; background: var(--card); overflow: hidden; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; }
+  .div { height: 1px; background: var(--border); }
+  .hero { display: flex; flex-direction: column; gap: 11px; padding: 13px 14px; }
+  .hero-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .hero-info { flex: 1; min-width: 0; }
+  .hero-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 9px; color: #fff; font-weight: 600; font-size: 14px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--primary);
+  }
+  .avatar.warn { background: var(--amber); }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 500;
+  }
+  .badge-ok { background: rgba(22,163,74,0.13); color: var(--green); }
+  .badge-warn { background: rgba(217,119,6,0.14); color: var(--amber); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 29px; padding: 0 11px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+    cursor: pointer; white-space: nowrap; transition: background .12s, opacity .12s;
+  }
+  .btn:hover:not(:disabled) { background: var(--muted-bg); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--muted); height: 24px; padding: 0 7px; font-size: 11.5px; }
+  .btn-ghost:hover { color: var(--fg); background: var(--muted-bg); }
+  .btn-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 7px; border: 1px solid var(--border); background: var(--muted-bg); gap: 2px; }
+  .seg button {
+    border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 500;
+    padding: 3px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+  }
+  .seg button.active { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 12px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border);
+  }
+  .banner-ok { background: rgba(22,163,74,0.1); border-color: rgba(22,163,74,0.28); }
+  .banner-err { background: rgba(220,38,38,0.1); border-color: rgba(220,38,38,0.3); }
+  .banner-warn { background: rgba(217,119,6,0.1); border-color: rgba(217,119,6,0.28); border-radius: 0; border-left: none; border-right: none; border-bottom: none; }
+  .input {
+    height: 29px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 12px; outline: none;
+  }
+  .input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(51,112,255,0.2); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .qr-box { display: flex; align-items: center; gap: 14px; padding: 14px; }
+  .qr-img { width: 120px; height: 120px; background: #fff; padding: 6px; border-radius: 8px; border: 1px solid var(--border); flex-shrink: 0; }
+  .code-pill { display: inline-block; padding: 2px 9px; border-radius: 6px; background: var(--muted-bg); font-weight: 700; font-size: 14px; letter-spacing: 0.06em; }
+  .hidden { display: none !important; }
+  .meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .name-row { display: flex; align-items: center; gap: 8px; }
+
+  /* Codex dark mention live preview */
+  .codex-preview {
+    background: #1c1d21; border-radius: 9px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .pv-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;
+    font-size: 12.5px; line-height: 1.3; overflow: hidden;
+  }
+  .pv-row.active { background: rgba(255,255,255,0.08); }
+  .pv-av {
+    width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 600; color: #fff; overflow: hidden;
+  }
+  .pv-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pv-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; overflow: hidden; }
+  .pv-pri { color: #f4f4f5; font-weight: 500; white-space: nowrap; flex-shrink: 0; max-width: 66%; overflow: hidden; text-overflow: ellipsis; }
+  .pv-sec { color: #8b8f99; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+
+  /* T3 Code style drag-and-drop board */
+  .dnd-wrap { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .dnd-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 9px; border-radius: 9px; background: var(--zone-bg);
+    border: 1px solid transparent; transition: border-color .12s, background .12s;
+  }
+  .dnd-row.hidden-zone {
+    background: transparent; border: 1px dashed var(--border);
+  }
+  .dnd-row.drag-over {
+    border-color: var(--primary);
+    background: rgba(51, 112, 255, 0.06);
+  }
+  .dnd-label {
+    width: 52px; flex-shrink: 0; font-size: 11px; line-height: 1.25; color: var(--muted);
+    user-select: none;
+  }
+  .dnd-chips {
+    position: relative;
+    flex: 1; min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  }
+  .dnd-empty { font-size: 11px; color: var(--muted); opacity: 0.7; padding: 3px 2px; user-select: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 26px; padding: 0 7px; border-radius: 6px;
+    background: var(--card); border: 1px solid var(--border);
+    color: var(--fg); font-size: 11.5px; font-weight: 500;
+    cursor: grab; user-select: none; touch-action: none; white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.03);
+    transition: border-color .12s, background .12s;
+    will-change: transform;
+  }
+  .chip:hover { border-color: rgba(51,112,255,0.45); }
+  .chip:active { cursor: grabbing; }
+  .chip.sep {
+    border-style: dashed; color: var(--muted); background: transparent;
+    font-weight: 400; padding: 0 6px;
+  }
+  .chip-placeholder {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 26px; border-radius: 6px; flex-shrink: 0;
+    border: 1.5px dashed var(--primary);
+    background: rgba(51, 112, 255, 0.08);
+    pointer-events: none;
+    transition: width 160ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease;
+  }
+  .chip-floating {
+    position: fixed; left: 0; top: 0; z-index: 9999;
+    pointer-events: none; margin: 0;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.08);
+    border-color: var(--primary) !important;
+    background: var(--card) !important;
+    cursor: grabbing;
+    will-change: transform;
+  }
+  body.is-dragging, body.is-dragging * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    cursor: grabbing !important;
+  }
+  .chip-grip { color: var(--muted); opacity: 0.6; font-size: 11px; letter-spacing: -1px; }
+  .chip-rm {
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    padding: 0 0 0 2px; font-size: 13px; line-height: 1; opacity: 0.7;
+  }
+  .chip-rm:hover { color: var(--red); opacity: 1; }
+  .sep-palette {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding-top: 2px;
+  }
+  .sep-add {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 24px; padding: 0 8px; border-radius: 6px;
+    border: 1px dashed var(--border); background: transparent;
+    color: var(--muted); font-size: 11px; cursor: grab; user-select: none; touch-action: none;
+  }
+  .sep-add:hover { border-color: var(--primary); color: var(--fg); background: var(--zone-bg); }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--sidebar); }
+  .toggle {
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; font-size: 12px;
+  }
+  .toggle input { accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer; margin: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="#fff">
+          <path d="M2.5 5.2L21.5 10.6L13.2 13.4L7.7 10.8L4.3 7.2L2.5 5.2ZM5.8 12.2L17.8 13.4L9.8 20.1L7.4 17.3L5.8 12.2Z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title" data-i18n="headerTitle">飞书通讯 · 授权与设置</div>
+        <div class="sub" data-i18n="headerSub">个人身份搜人、读会话与发消息（@LarkContact）</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="banner hidden"></div>
+
+  <!-- 1. Account & Auth -->
+  <div class="sec-row">
+    <span class="sec-label" data-i18n="secAccount">飞书个人账号</span>
+  </div>
+  <div class="card">
+    <div class="hero">
+      <div class="hero-top">
+        <div id="avatar" class="avatar warn">飞</div>
+        <div class="hero-info">
+          <div class="name-row">
+            <span id="user-name" style="font-weight:600;font-size:14px;">正在检测登录态…</span>
+            <span id="auth-badge" class="badge badge-warn"><span class="dot"></span>待检测</span>
+          </div>
+          <div id="user-sub" class="meta truncate">正在读取本机 lark-cli 状态与本地缓存…</div>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <button id="btn-refresh" class="btn" type="button" data-i18n="btnRefresh">刷新状态</button>
+        <div class="btn-group">
+          <button id="btn-sync" class="btn" type="button" data-i18n="btnSync">同步联系人与消息</button>
+          <button id="btn-login" class="btn btn-primary" type="button" data-i18n="btnAuth">一键授权</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="missing-scopes-bar" class="banner banner-warn hidden">
+      <div style="min-width:0;">
+        <div style="font-weight:600;font-size:12px;" data-i18n="missingScopesTitle">缺少搜人或个人发消息权限</div>
+        <div id="missing-scopes-text" class="meta mono" style="word-break:break-all;"></div>
+      </div>
+      <button id="btn-grant-scopes" class="btn btn-primary" type="button" data-i18n="btnGrantScopes">一键补齐权限</button>
+    </div>
+  </div>
+
+  <div id="qr-card" class="card hidden" style="border-color: rgba(51,112,255,0.45);">
+    <div class="row" style="background:var(--sidebar);padding:8px 14px;">
+      <span style="font-weight:600;font-size:12px;" data-i18n="qrHeader">请用飞书扫码或在浏览器中点击同意（正在自动等待授权完成…）</span>
+      <button id="btn-cancel-qr" class="btn" style="height:24px;padding:0 8px;font-size:11px;" type="button" data-i18n="btnCollapse">收起</button>
+    </div>
+    <div class="div"></div>
+    <div class="qr-box">
+      <img id="qr-img" class="qr-img hidden" alt="QR Code" />
+      <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+        <div id="qr-code-wrap" class="hidden" style="display:flex;align-items:center;gap:8px;">
+          <span class="meta" style="margin:0;" data-i18n="qrCodeLabel">确认码</span>
+          <span id="qr-code" class="code-pill mono"></span>
+        </div>
+        <div id="qr-note" class="meta" style="margin:0;" data-i18n="qrNoteDefault">同意授权后会自动写入个人令牌并同步最近联系人与群聊。</div>
+        <div class="btn-group">
+          <a id="qr-open-link" class="btn btn-primary" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" data-i18n="btnOpenBrowser">在浏览器打开</a>
+          <button id="btn-copy-link" class="btn" type="button" data-i18n="btnCopyLink">复制链接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. T3 Code style Mention Row Display Customizer -->
+  <div class="sec-row">
+    <span class="sec-label" data-i18n="secDisplay">候选列表显示（@LarkContact · 拖拽自由编排）</span>
+    <button id="btn-reset-layout" class="btn btn-ghost" type="button" data-i18n="btnReset">恢复默认</button>
+  </div>
+  <div class="card">
+    <div class="dnd-wrap">
+      <div id="codex-preview" class="codex-preview"></div>
+
+      <div class="dnd-row" data-zone="primary">
+        <div class="dnd-label"><span data-i18n="zonePrimary">主文案</span><div style="font-size:10px;opacity:.7;" data-i18n="zonePrimarySub">白字</div></div>
+        <div class="dnd-chips" id="zone-primary"></div>
+      </div>
+
+      <div class="dnd-row" data-zone="secondary">
+        <div class="dnd-label"><span data-i18n="zoneSecondary">副文案</span><div style="font-size:10px;opacity:.7;" data-i18n="zoneSecondarySub">灰字</div></div>
+        <div class="dnd-chips" id="zone-secondary"></div>
+      </div>
+
+      <div class="dnd-row hidden-zone" data-zone="hidden">
+        <div class="dnd-label" data-i18n="zoneHidden">已隐藏</div>
+        <div class="dnd-chips" id="zone-hidden"></div>
+      </div>
+
+      <div class="sep-palette">
+        <span style="font-size:11px;color:var(--muted);margin-right:2px;" data-i18n="sepPrompt">拖入或点击添加分隔：</span>
+        <span class="sep-add" data-new-sep="sep_dot" data-i18n="sepAddDot">+ · 中点</span>
+        <span class="sep-add" data-new-sep="sep_space" data-i18n="sepAddSpace">+ 间距</span>
+        <span class="sep-add" data-new-sep="sep_pipe" data-i18n="sepAddPipe">+ | 竖线</span>
+      </div>
+    </div>
+    <div class="div"></div>
+    <div class="switch-row">
+      <label class="toggle">
+        <input id="chk-exclude-muted" type="checkbox" />
+        <span data-i18n="optExcludeMuted">同步时过滤免打扰群</span>
+      </label>
+      <div class="btn-group" style="gap:6px;">
+        <span style="font-size:11.5px;color:var(--muted);" data-i18n="optPreviewLen">消息预览字数</span>
+        <input id="input-preview-chars" class="input mono" style="width:58px;text-align:center;" type="number" min="5" max="60" value="17" />
+        <span style="font-size:11.5px;color:var(--muted);" data-i18n="optPreviewUnit">字</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Preferences & Language -->
+  <div class="sec-row">
+    <span class="sec-label" data-i18n="secPrefs">通用与会话</span>
+  </div>
+  <div class="card">
+    <div class="row">
+      <div>
+        <div style="font-weight:500;" data-i18n="langTitle">界面语言 / Language</div>
+        <div class="meta" data-i18n="langSub">默认自动跟随 Codex / 系统语言，切换后立即生效</div>
+      </div>
+      <div class="seg">
+        <button id="lang-auto" type="button" data-i18n="langAuto">自动</button>
+        <button id="lang-zh" type="button">中文</button>
+        <button id="lang-en" type="button">English</button>
+      </div>
+    </div>
+    <div class="div"></div>
+    <div class="row">
+      <div>
+        <div style="font-weight:500;" data-i18n="limitTitle">默认读取消息条数</div>
+        <div class="meta" data-i18n="limitSub">单次读取会话历史的默认条数（1–200）；发送默认纯文本，对话中可直接说「用飞书卡片发送」</div>
+      </div>
+      <div class="btn-group">
+        <input id="input-limit" class="input mono" style="width:70px;text-align:center;" type="number" min="1" max="200" value="30" />
+        <button id="btn-save-limit" class="btn" type="button" data-i18n="btnSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  let rpcId = 1;
+  const pending = new Map();
+  let currentMissingScopes = [];
+  let currentLoginUrl = "";
+  let pollTimer = null;
+  let receivedInitialState = false;
+  let mcpAppReady = false;
+  let saveLayoutTimer = null;
+  let lastSnapshot = null;
+
+  let languagePref = "auto"; // "auto" | "zh" | "en"
+  let hostLocale = (navigator.language || "zh-CN");
+  let activeLang = hostLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
+
+  const I18N = {
+    zh: {
+      docTitle: "飞书通讯 · 授权与设置",
+      headerTitle: "飞书通讯 · 授权与设置",
+      headerSub: "个人身份搜人、读会话与发消息（@LarkContact）",
+      secAccount: "飞书个人账号",
+      btnRefresh: "刷新状态",
+      btnSync: "同步联系人与消息",
+      btnAuth: "一键授权",
+      btnReauth: "重新授权",
+      missingScopesTitle: "缺少搜人或个人发消息权限",
+      btnGrantScopes: "一键补齐权限",
+      qrHeader: "请用飞书扫码或在浏览器中点击同意（正在自动等待授权完成…）",
+      btnCollapse: "收起",
+      qrCodeLabel: "确认码",
+      qrNoteDefault: "同意授权后会自动写入个人令牌并同步最近联系人与群聊。",
+      btnOpenBrowser: "在浏览器打开",
+      btnCopyLink: "复制链接",
+      secDisplay: "候选列表显示（@LarkContact · 拖拽自由编排）",
+      btnReset: "恢复默认",
+      zonePrimary: "主文案",
+      zonePrimarySub: "白字",
+      zoneSecondary: "副文案",
+      zoneSecondarySub: "灰字",
+      zoneHidden: "已隐藏",
+      sepPrompt: "拖入或点击添加分隔：",
+      sepAddDot: "+ · 中点",
+      sepAddSpace: "+ 间距",
+      sepAddPipe: "+ | 竖线",
+      optExcludeMuted: "同步时过滤免打扰群",
+      optPreviewLen: "消息预览字数",
+      optPreviewUnit: "字",
+      secPrefs: "通用与会话",
+      langTitle: "界面语言 / Language",
+      langSub: "默认自动跟随 Codex / 系统语言，切换后立即生效",
+      langAuto: "自动",
+      limitTitle: "默认读取消息条数",
+      limitSub: "单次读取会话历史的默认条数（1–200）；发送默认纯文本，对话中可直接说「用飞书卡片发送」",
+      btnSave: "保存",
+      signedOutName: "未登录飞书账号",
+      badgeAuth: "已授权",
+      badgeUnauth: "待授权",
+      cliMissing: "未检测到 lark-cli，请先安装：npm install -g @larksuite/cli",
+      authHint: "点击下方「一键授权」扫码或浏览器完成登录",
+      cachedSub: (p, c, oid) => `已缓存 ${p} 位联系人 / ${c} 个群${oid ? " · " + oid : ""}`,
+      emptyPrimary: "至少保留一个主文案字段",
+      emptySecondary: "将字段拖入此处作为灰色副文案",
+      emptyHidden: "所有字段均已显示，拖回此处可隐藏",
+      guardPrimary: "主文案至少需要保留一个字段（如「名称」）",
+      hiddenChipTip: "拖拽到主文案/副文案，或点击添加到副文案",
+      rmSepTip: "移除分隔符",
+      toastAuthReady: "飞书个人授权与权限已就绪！",
+      toastInitFail: (m) => "面板初始化失败：" + m,
+      toastReadFail: (m) => "读取状态失败：" + m,
+      toastQrLoading: "正在向飞书申请授权二维码…",
+      toastQrReady: "已生成授权二维码并尝试打开浏览器",
+      toastAuthFail: (m) => "发起授权失败：" + m,
+      toastAuthStarted: "已发起授权",
+      toastCopied: "已复制飞书授权链接",
+      toastCopyFail: "请手动右键复制「在浏览器打开」链接",
+      toastSyncing: "正在同步最近联系人、群聊与最新消息预览…",
+      toastSyncDone: "同步完成",
+      toastSyncFail: (m) => "同步失败：" + m,
+      toastLimitSaved: (n) => `默认读取条数已保存为 ${n}`,
+      toastLangSaved: "语言已切换，重启 Codex 后外层按钮标题也会同步更新",
+      toastLayoutSaved: "候选显示布局已自动保存，下次 @LarkContact 立即生效",
+      toastLayoutFail: (m) => "保存布局失败：" + m,
+      toastSaveFail: (m) => "保存失败：" + m,
+      toastTimeout: "调用超时",
+      kindChat: "群聊",
+      kindPerson: "私聊",
+      extChat: "外部群",
+      extPerson: "外部",
+      members: (n) => `${n}人`,
+      fields: {
+        kind: "类型", name: "名称", last_message: "消息", last_time: "时间",
+        department: "部门", external: "外部", member_count: "人数", email: "邮箱", description: "简介",
+      },
+      seps: { sep_dot: "·", sep_space: "间距", sep_pipe: "|" },
+    },
+    en: {
+      docTitle: "Feishu · Auth & Settings",
+      headerTitle: "Feishu · Auth & Settings",
+      headerSub: "Personal Feishu contact search, chat history & messaging",
+      secAccount: "Feishu Personal Account",
+      btnRefresh: "Refresh",
+      btnSync: "Sync Contacts & Previews",
+      btnAuth: "Authorize",
+      btnReauth: "Re-authorize",
+      missingScopesTitle: "Missing search or personal messaging scopes",
+      btnGrantScopes: "Grant Scopes",
+      qrHeader: "Scan in Feishu or approve in browser (waiting automatically…)",
+      btnCollapse: "Hide",
+      qrCodeLabel: "Code",
+      qrNoteDefault: "After approval, tokens and recent contacts will sync automatically.",
+      btnOpenBrowser: "Open in Browser",
+      btnCopyLink: "Copy URL",
+      secDisplay: "Mention Row Display (Drag to Reorder)",
+      btnReset: "Reset",
+      zonePrimary: "Primary",
+      zonePrimarySub: "White",
+      zoneSecondary: "Secondary",
+      zoneSecondarySub: "Gray",
+      zoneHidden: "Hidden",
+      sepPrompt: "Drag or click to insert separator:",
+      sepAddDot: "+ · Dot",
+      sepAddSpace: "+ Space",
+      sepAddPipe: "+ | Pipe",
+      optExcludeMuted: "Exclude muted chats on sync",
+      optPreviewLen: "Preview length",
+      optPreviewUnit: "ch",
+      secPrefs: "General & Conversations",
+      langTitle: "Language / 界面语言",
+      langSub: "Follows Codex / OS locale by default; switches immediately",
+      langAuto: "Auto",
+      limitTitle: "Default message history limit",
+      limitSub: "Messages per read (1–200). Sends plain text by default; ask for a Feishu card anytime in chat.",
+      btnSave: "Save",
+      signedOutName: "Not signed in",
+      badgeAuth: "Authorized",
+      badgeUnauth: "Pending",
+      cliMissing: "lark-cli not found — install with: npm install -g @larksuite/cli",
+      authHint: "Click Authorize below to sign in via browser or QR code",
+      cachedSub: (p, c, oid) => `${p} contacts / ${c} groups cached${oid ? " · " + oid : ""}`,
+      emptyPrimary: "Keep at least one field in Primary",
+      emptySecondary: "Drag fields here for gray secondary text",
+      emptyHidden: "All fields shown — drag back here to hide",
+      guardPrimary: "Primary row must keep at least one field (e.g. Name)",
+      hiddenChipTip: "Drag to Primary/Secondary, or click to add to Secondary",
+      rmSepTip: "Remove separator",
+      toastAuthReady: "Feishu authorization & scopes are ready!",
+      toastInitFail: (m) => "Panel init failed: " + m,
+      toastReadFail: (m) => "Failed to read status: " + m,
+      toastQrLoading: "Requesting Feishu QR authorization…",
+      toastQrReady: "QR code ready & browser opened",
+      toastAuthFail: (m) => "Authorization failed: " + m,
+      toastAuthStarted: "Authorization started",
+      toastCopied: "Copied authorization URL",
+      toastCopyFail: "Right-click 'Open in Browser' to copy URL",
+      toastSyncing: "Syncing recent contacts, groups & message previews…",
+      toastSyncDone: "Sync complete",
+      toastSyncFail: (m) => "Sync failed: " + m,
+      toastLimitSaved: (n) => `Default message limit saved as ${n}`,
+      toastLangSaved: "Language updated (restart Codex to update outer button label)",
+      toastLayoutSaved: "Display layout saved — applies on next @ mention",
+      toastLayoutFail: (m) => "Failed to save layout: " + m,
+      toastSaveFail: (m) => "Save failed: " + m,
+      toastTimeout: "Request timed out",
+      kindChat: "Group",
+      kindPerson: "DM",
+      extChat: "External",
+      extPerson: "External",
+      members: (n) => `${n} members`,
+      fields: {
+        kind: "Type", name: "Name", last_message: "Preview", last_time: "Time",
+        department: "Dept", external: "External", member_count: "Members", email: "Email", description: "Desc",
+      },
+      seps: { sep_dot: "·", sep_space: "Space", sep_pipe: "|" },
+    },
+  };
+
+  function tr() {
+    return I18N[activeLang] || I18N.zh;
+  }
+
+  function resolveActiveLang() {
+    if (languagePref === "zh") return "zh";
+    if (languagePref === "en") return "en";
+    return String(hostLocale || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  }
+
+  function applyStaticI18n() {
+    activeLang = resolveActiveLang();
+    const t = tr();
+    document.documentElement.lang = activeLang === "en" ? "en" : "zh-CN";
+    document.title = t.docTitle;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.dataset.i18n;
+      if (typeof t[key] === "string") {
+        el.textContent = t[key];
+      }
+    });
+    document.getElementById("lang-auto").classList.toggle("active", languagePref === "auto");
+    document.getElementById("lang-zh").classList.toggle("active", languagePref === "zh");
+    document.getElementById("lang-en").classList.toggle("active", languagePref === "en");
+    if (lastSnapshot) {
+      renderAuthCard(lastSnapshot);
+    }
+    renderDndBoard();
+  }
+
+  const ALL_FIELDS = ["kind", "name", "last_message", "last_time", "department", "external", "member_count", "email", "description"];
+  const SEP_TEXT = {
+    sep_dot: " · ",
+    sep_space: "\u00A0\u00A0",
+    sep_pipe: " | ",
+  };
+  const DEFAULT_DISPLAY = {
+    primary: ["kind", "sep_dot", "name"],
+    secondary: ["last_message", "sep_space", "last_time"],
+    preview_max_chars: 34,
+    exclude_muted: false,
+  };
+
+  let displayCfg = structuredClone(DEFAULT_DISPLAY);
+  let previewSamples = [
+    {
+      kind: "chat",
+      name: "产品研发沟通群",
+      avatar_url: null,
+      last_message: "工单 #1024 登录异常请协助排查一下",
+      last_time: "19:02",
+      external: false,
+      member_count: 18,
+      description: "Product & Eng sync",
+    },
+    {
+      kind: "person",
+      name: "李明",
+      avatar_url: null,
+      last_message: "[链接]",
+      last_time: "18:43",
+      department: "Product R&D",
+      external: false,
+      email: "alex@company.com",
+    },
+  ];
+
+  let activeDrag = null;
+
+  function showToast(msg, ok = true) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "banner " + (ok ? "banner-ok" : "banner-err");
+    reportSize();
+  }
+
+  function postRpcRequest(method, params = {}, timeoutMs = 25000) {
+    const id = rpcId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(tr().toastTimeout));
+        }
+      }, timeoutMs);
+    });
+  }
+
+  function postRpcNotification(method, params = {}) {
+    window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+  }
+
+  function reportSize() {
+    if (!mcpAppReady) return;
+    const height = Math.ceil(document.documentElement.scrollHeight);
+    postRpcNotification("ui/notifications/size-changed", { width: 680, height });
+  }
+
+  function updateHostLocale(loc) {
+    if (!loc || typeof loc !== "string") return;
+    const trimmed = loc.trim();
+    if (!trimmed) return;
+    const changed = trimmed !== hostLocale;
+    hostLocale = trimmed;
+    if (changed) {
+      applyStaticI18n();
+      if (mcpAppReady) {
+        callTool("feishu_settings_update", { set: { host_locale: hostLocale } }).catch(() => {});
+      }
+    }
+  }
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== "object") return;
+
+    if (msg.id !== undefined && msg.id !== null && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else resolve(msg.result);
+      return;
+    }
+
+    if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      window.parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
+      return;
+    }
+
+    if (msg.method === "ui/notifications/host-context-changed" && msg.params?.locale) {
+      updateHostLocale(msg.params.locale);
+      return;
+    }
+
+    if (msg.method === "ui/notifications/tool-result") {
+      const sc = msg.params?.structuredContent || msg.params?.result?.structuredContent;
+      if (sc) {
+        receivedInitialState = true;
+        renderState(sc);
+        reportSize();
+      }
+    }
+  });
+
+  (async () => {
+    try {
+      const initRes = await postRpcRequest("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "lark-contact-hub-settings", version: "0.1.0" },
+        appCapabilities: {}
+      }, 10000);
+      mcpAppReady = true;
+      postRpcNotification("ui/notifications/initialized", {});
+      if (initRes?.hostContext?.locale) {
+        hostLocale = initRes.hostContext.locale;
+        applyStaticI18n();
+        callTool("feishu_settings_update", { set: { host_locale: hostLocale } }).catch(() => {});
+      }
+      reportSize();
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => reportSize()).observe(document.body);
+      }
+      setTimeout(() => {
+        if (!receivedInitialState) refreshStatus();
+      }, 700);
+    } catch (err) {
+      showToast(tr().toastInitFail(err.message), false);
+    }
+  })();
+
+  async function callTool(name, args = {}) {
+    return postRpcRequest("tools/call", { name, arguments: args }, 25000);
+  }
+
+  function localizePreviewText(raw) {
+    if (activeLang !== "en" || !raw) return raw || "";
+    if (raw.startsWith("[文件]")) return "[File]" + raw.slice(4);
+    if (raw.startsWith("[富文本]")) return "[Post]" + raw.slice(5);
+    const map = {
+      "[图片]": "[Image]",
+      "[卡片]": "[Card]",
+      "[链接]": "[Link]",
+      "[系统消息]": "[System]",
+      "[语音]": "[Audio]",
+      "[视频]": "[Video]",
+      "[表情]": "[Sticker]",
+      "[合并转发]": "[Forwarded]",
+      "[消息]": "[Message]",
+    };
+    return map[raw] || raw;
+  }
+
+  function truncateDisplayWidth(str, maxUnits) {
+    let used = 0;
+    let out = "";
+    const chars = Array.from(String(str || ""));
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      const w = ch.charCodeAt(0) < 128 ? 1 : 2;
+      if (used + w > maxUnits) {
+        return out + "…";
+      }
+      used += w;
+      out += ch;
+    }
+    return out;
+  }
+
+  function evalField(token, sample, maxUnits) {
+    const t = tr();
+    switch (token) {
+      case "kind": return sample.kind === "chat" ? t.kindChat : t.kindPerson;
+      case "name": return sample.name || "";
+      case "last_message": return sample.last_message ? truncateDisplayWidth(localizePreviewText(sample.last_message), maxUnits) : "";
+      case "last_time": return sample.last_time === "昨天" && activeLang === "en" ? "Yesterday" : (sample.last_time || "");
+      case "department": return sample.kind === "person" ? (sample.department || "") : "";
+      case "external": return sample.external ? (sample.kind === "chat" ? t.extChat : t.extPerson) : "";
+      case "member_count": return sample.kind === "chat" && sample.member_count ? t.members(sample.member_count) : "";
+      case "email": return sample.kind === "person" ? (sample.email || "") : "";
+      case "description": return sample.kind === "chat" && sample.description ? truncateDisplayWidth(sample.description, maxUnits) : "";
+      default: return "";
+    }
+  }
+
+  function renderTokens(tokens, sample, maxUnits) {
+    let out = "";
+    let pendingSep = null;
+    let hasAny = false;
+    for (const tok of tokens) {
+      if (SEP_TEXT[tok]) {
+        if (hasAny) pendingSep = SEP_TEXT[tok];
+        continue;
+      }
+      const val = evalField(tok, sample, maxUnits);
+      if (val) {
+        if (hasAny) out += (pendingSep ?? " ");
+        out += val;
+        hasAny = true;
+        pendingSep = null;
+      }
+    }
+    return out;
+  }
+
+  function renderPreview() {
+    const box = document.getElementById("codex-preview");
+    box.innerHTML = "";
+    previewSamples.forEach((sample, idx) => {
+      const row = document.createElement("div");
+      row.className = "pv-row" + (idx === 1 ? " active" : "");
+
+      const av = document.createElement("div");
+      av.className = "pv-av";
+      av.style.background = sample.kind === "chat" ? "#0EA5A4" : "#3370FF";
+      if (sample.avatar_url) {
+        const img = document.createElement("img");
+        img.src = sample.avatar_url;
+        img.alt = "";
+        av.appendChild(img);
+      } else {
+        av.textContent = Array.from(sample.name || "F")[0] || "F";
+      }
+
+      const priText = renderTokens(displayCfg.primary, sample, displayCfg.preview_max_chars) || sample.name || "";
+      const secText = renderTokens(displayCfg.secondary, sample, displayCfg.preview_max_chars);
+
+      const textWrap = document.createElement("div");
+      textWrap.className = "pv-text";
+      const pri = document.createElement("span");
+      pri.className = "pv-pri";
+      pri.textContent = priText;
+      textWrap.appendChild(pri);
+
+      if (secText) {
+        const sec = document.createElement("span");
+        sec.className = "pv-sec";
+        sec.textContent = secText;
+        textWrap.appendChild(sec);
+      }
+
+      row.appendChild(av);
+      row.appendChild(textWrap);
+      box.appendChild(row);
+    });
+  }
+
+  function getHiddenFields() {
+    const used = new Set([...displayCfg.primary, ...displayCfg.secondary]);
+    return ALL_FIELDS.filter((f) => !used.has(f));
+  }
+
+  function chipLabel(token) {
+    const t = tr();
+    return SEP_TEXT[token] ? (t.seps[token] || token) : (t.fields[token] || token);
+  }
+
+  function createChipEl(token, zone, index) {
+    const isSep = Boolean(SEP_TEXT[token]);
+    const t = tr();
+    const el = document.createElement("span");
+    el.className = "chip" + (isSep ? " sep" : "");
+    el.dataset.token = token;
+    el.dataset.zone = zone;
+    el.dataset.index = String(index);
+
+    const grip = document.createElement("span");
+    grip.className = "chip-grip";
+    grip.textContent = "⋮⋮";
+    el.appendChild(grip);
+
+    const txt = document.createElement("span");
+    txt.textContent = chipLabel(token);
+    el.appendChild(txt);
+
+    if (isSep && zone !== "hidden") {
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "chip-rm";
+      rm.textContent = "×";
+      rm.title = t.rmSepTip;
+      rm.addEventListener("pointerdown", (e) => e.stopPropagation());
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        animateDndMutation(() => {
+          displayCfg[zone].splice(index, 1);
+          renderDndBoard();
+        });
+        scheduleSaveLayout();
+      };
+      el.appendChild(rm);
+    }
+
+    if (zone === "hidden") {
+      el.title = t.hiddenChipTip;
+    }
+
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest(".chip-rm")) return;
+      startPointerDrag(ev, {
+        type: "move",
+        token,
+        fromZone: zone,
+        fromIndex: index,
+        sourceEl: el,
+      });
+    });
+
+    return el;
+  }
+
+  function snapshotChipRects() {
+    const map = new Map();
+    document.querySelectorAll(".dnd-chips .chip").forEach((el) => {
+      map.set(el, el.getBoundingClientRect());
+    });
+    return map;
+  }
+
+  function playFlip(beforeMap) {
+    const moved = [];
+    document.querySelectorAll(".dnd-chips .chip").forEach((el) => {
+      const prev = beforeMap.get(el);
+      if (!prev) return;
+      const next = el.getBoundingClientRect();
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        el.style.transition = "none";
+        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        moved.push(el);
+      }
+    });
+    if (moved.length === 0) return;
+    void document.body.offsetHeight;
+    requestAnimationFrame(() => {
+      moved.forEach((el) => {
+        el.style.transition = "transform 210ms cubic-bezier(0.2, 0.85, 0.25, 1)";
+        el.style.transform = "translate3d(0, 0, 0)";
+        const cleanup = () => {
+          el.style.transition = "";
+          el.style.transform = "";
+          el.removeEventListener("transitionend", cleanup);
+        };
+        el.addEventListener("transitionend", cleanup);
+      });
+    });
+  }
+
+  function animateDndMutation(mutator) {
+    const prevByKey = new Map();
+    document.querySelectorAll(".dnd-chips .chip").forEach((el) => {
+      const k = `${el.dataset.token}:${el.dataset.zone}:${el.dataset.index}`;
+      prevByKey.set(k, el.getBoundingClientRect());
+    });
+    mutator();
+    const moved = [];
+    document.querySelectorAll(".dnd-chips .chip").forEach((el) => {
+      const k = `${el.dataset.token}:${el.dataset.zone}:${el.dataset.index}`;
+      const prev = prevByKey.get(k);
+      if (!prev) return;
+      const next = el.getBoundingClientRect();
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        el.style.transition = "none";
+        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        moved.push(el);
+      }
+    });
+    if (moved.length === 0) return;
+    void document.body.offsetHeight;
+    requestAnimationFrame(() => {
+      moved.forEach((el) => {
+        el.style.transition = "transform 210ms cubic-bezier(0.2, 0.85, 0.25, 1)";
+        el.style.transform = "translate3d(0, 0, 0)";
+        setTimeout(() => { el.style.transition = ""; el.style.transform = ""; }, 230);
+      });
+    });
+  }
+
+  function renderDndBoard() {
+    const t = tr();
+    const zPri = document.getElementById("zone-primary");
+    const zSec = document.getElementById("zone-secondary");
+    const zHid = document.getElementById("zone-hidden");
+
+    zPri.innerHTML = "";
+    zSec.innerHTML = "";
+    zHid.innerHTML = "";
+
+    displayCfg.primary.forEach((tok, i) => zPri.appendChild(createChipEl(tok, "primary", i)));
+    if (displayCfg.primary.length === 0) {
+      const emp = document.createElement("span");
+      emp.className = "dnd-empty";
+      emp.textContent = t.emptyPrimary;
+      zPri.appendChild(emp);
+    }
+
+    displayCfg.secondary.forEach((tok, i) => zSec.appendChild(createChipEl(tok, "secondary", i)));
+    if (displayCfg.secondary.length === 0) {
+      const emp = document.createElement("span");
+      emp.className = "dnd-empty";
+      emp.textContent = t.emptySecondary;
+      zSec.appendChild(emp);
+    }
+
+    const hidden = getHiddenFields();
+    hidden.forEach((tok, i) => zHid.appendChild(createChipEl(tok, "hidden", i)));
+    if (hidden.length === 0) {
+      const emp = document.createElement("span");
+      emp.className = "dnd-empty";
+      emp.textContent = t.emptyHidden;
+      zHid.appendChild(emp);
+    }
+
+    document.getElementById("chk-exclude-muted").checked = Boolean(displayCfg.exclude_muted);
+    document.getElementById("input-preview-chars").value = String(Math.round((displayCfg.preview_max_chars || 34) / 2));
+
+    renderPreview();
+    reportSize();
+  }
+
+  function findHoveredZone(clientX, clientY, isNewSep) {
+    const rows = Array.from(document.querySelectorAll(".dnd-row[data-zone]"));
+    for (const row of rows) {
+      const zone = row.dataset.zone;
+      if (isNewSep && zone === "hidden") continue;
+      const rect = row.getBoundingClientRect();
+      if (clientX >= rect.left - 8 && clientX <= rect.right + 8 && clientY >= rect.top - 6 && clientY <= rect.bottom + 6) {
+        return { row, zone, container: row.querySelector(".dnd-chips") };
+      }
+    }
+    return null;
+  }
+
+  function calcInsertionIndex(container, clientX, clientY) {
+    const chips = Array.from(container.querySelectorAll(".chip"));
+    if (chips.length === 0) return 0;
+
+    const contRect = container.getBoundingClientRect();
+    const relX = clientX - contRect.left;
+    const relY = clientY - contRect.top;
+
+    const rows = [];
+    for (let i = 0; i < chips.length; i++) {
+      const el = chips[i];
+      const left = el.offsetLeft;
+      const top = el.offsetTop;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      const midY = top + height / 2;
+      let targetRow = rows.find((r) => Math.abs(r.midY - midY) < 16);
+      if (!targetRow) {
+        targetRow = { midY, top, bottom: top + height, items: [] };
+        rows.push(targetRow);
+      }
+      targetRow.items.push({ index: i, left, width });
+    }
+
+    let bestRow = rows[0];
+    let bestDist = Infinity;
+    for (const r of rows) {
+      const d = relY < r.top ? r.top - relY : (relY > r.bottom ? relY - r.bottom : 0);
+      if (d < bestDist) {
+        bestDist = d;
+        bestRow = r;
+      }
+    }
+
+    for (const item of bestRow.items) {
+      const midX = item.left + item.width / 2;
+      if (relX < midX) {
+        return item.index;
+      }
+    }
+    return bestRow.items[bestRow.items.length - 1].index + 1;
+  }
+
+  function computeDraftDisplay(drag, targetZone, targetIndex) {
+    const nextPri = [...displayCfg.primary];
+    const nextSec = [...displayCfg.secondary];
+    const isSep = Boolean(SEP_TEXT[drag.token]);
+
+    if (drag.type === "move") {
+      if (drag.fromZone === "primary") nextPri.splice(drag.fromIndex, 1);
+      else if (drag.fromZone === "secondary") nextSec.splice(drag.fromIndex, 1);
+    }
+
+    if (targetZone === "primary") {
+      const idx = Math.max(0, Math.min(targetIndex, nextPri.length));
+      nextPri.splice(idx, 0, drag.token);
+    } else if (targetZone === "secondary") {
+      const idx = Math.max(0, Math.min(targetIndex, nextSec.length));
+      nextSec.splice(idx, 0, drag.token);
+    }
+
+    if (!nextPri.some((tok) => !SEP_TEXT[tok])) {
+      return null;
+    }
+
+    if (!isSep && (targetZone === "primary" || targetZone === "secondary")) {
+      const other = targetZone === "primary" ? nextSec : nextPri;
+      for (let i = other.length - 1; i >= 0; i--) {
+        if (other[i] === drag.token) other.splice(i, 1);
+      }
+    }
+
+    return { primary: nextPri, secondary: nextSec };
+  }
+
+  function placePlaceholderWithFlip(drag, targetZone, targetIndex, container) {
+    if (drag.curZone === targetZone && drag.curIndex === targetIndex) return;
+
+    const before = snapshotChipRects();
+
+    const emp = container.querySelector(".dnd-empty");
+    if (emp) emp.style.display = "none";
+
+    if (drag.curContainer && drag.curContainer !== container) {
+      const prevEmp = drag.curContainer.querySelector(".dnd-empty");
+      const remainingChips = drag.curContainer.querySelectorAll(".chip").length;
+      if (prevEmp && remainingChips === 0) prevEmp.style.display = "";
+    }
+
+    const chips = Array.from(container.querySelectorAll(".chip"));
+    if (targetIndex >= chips.length) {
+      container.appendChild(drag.placeholder);
+    } else {
+      container.insertBefore(drag.placeholder, chips[targetIndex]);
+    }
+
+    drag.curZone = targetZone;
+    drag.curIndex = targetIndex;
+    drag.curContainer = container;
+
+    playFlip(before);
+
+    const draft = computeDraftDisplay(drag, targetZone, targetIndex);
+    if (draft) {
+      const savedPri = displayCfg.primary;
+      const savedSec = displayCfg.secondary;
+      displayCfg.primary = draft.primary;
+      displayCfg.secondary = draft.secondary;
+      renderPreview();
+      displayCfg.primary = savedPri;
+      displayCfg.secondary = savedSec;
+    }
+  }
+
+  function startPointerDrag(downEv, info) {
+    if (activeDrag) return;
+    const startX = downEv.clientX;
+    const startY = downEv.clientY;
+    const srcRect = info.sourceEl.getBoundingClientRect();
+    const offsetX = startX - srcRect.left;
+    const offsetY = startY - srcRect.top;
+
+    let started = false;
+    let drag = null;
+
+    function activateDrag(moveEv) {
+      started = true;
+      document.body.classList.add("is-dragging");
+
+      const ghost = document.createElement("span");
+      const isSep = Boolean(SEP_TEXT[info.token]);
+      ghost.className = "chip chip-floating" + (isSep ? " sep" : "");
+      ghost.innerHTML = `<span class="chip-grip">⋮⋮</span><span>${chipLabel(info.token)}</span>`;
+      ghost.style.width = `${Math.max(srcRect.width, 44)}px`;
+      document.body.appendChild(ghost);
+      const ghostRect = ghost.getBoundingClientRect();
+
+      const placeholder = document.createElement("span");
+      placeholder.className = "chip-placeholder";
+      placeholder.style.width = `${ghostRect.width}px`;
+      placeholder.style.height = `${ghostRect.height}px`;
+
+      drag = {
+        ...info,
+        ghost,
+        placeholder,
+        offsetX: Math.min(offsetX, ghostRect.width / 2 + 12),
+        offsetY: Math.min(offsetY, ghostRect.height / 2 + 6),
+        curZone: null,
+        curIndex: -1,
+        curContainer: null,
+        blockedPrimary: false,
+      };
+      activeDrag = drag;
+
+      if (info.type === "move") {
+        const parent = info.sourceEl.parentElement;
+        parent.insertBefore(placeholder, info.sourceEl);
+        info.sourceEl.remove();
+        drag.curZone = info.fromZone;
+        drag.curIndex = info.fromIndex;
+        drag.curContainer = parent;
+      }
+
+      positionGhost(moveEv.clientX, moveEv.clientY);
+    }
+
+    function positionGhost(cx, cy) {
+      if (!drag) return;
+      const x = cx - drag.offsetX;
+      const y = cy - drag.offsetY;
+      drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.04)`;
+    }
+
+    function onMove(moveEv) {
+      const dx = moveEv.clientX - startX;
+      const dy = moveEv.clientY - startY;
+      if (!started) {
+        if (Math.hypot(dx, dy) < 5) return;
+        activateDrag(moveEv);
+      }
+
+      positionGhost(moveEv.clientX, moveEv.clientY);
+
+      const isNewSep = drag.type === "new-sep";
+      const isSep = Boolean(SEP_TEXT[drag.token]);
+      const hit = findHoveredZone(moveEv.clientX, moveEv.clientY, isNewSep);
+
+      document.querySelectorAll(".dnd-row.drag-over").forEach((r) => r.classList.remove("drag-over"));
+
+      if (!hit) {
+        if (isNewSep && drag.placeholder.parentElement) {
+          const before = snapshotChipRects();
+          drag.placeholder.remove();
+          drag.curZone = null;
+          drag.curIndex = -1;
+          drag.curContainer = null;
+          playFlip(before);
+          renderPreview();
+        }
+        return;
+      }
+
+      if (drag.type === "move" && drag.fromZone === "primary" && hit.zone !== "primary" && !isSep) {
+        const remaining = displayCfg.primary.filter((tok, i) => i !== drag.fromIndex && !SEP_TEXT[tok]);
+        if (remaining.length === 0) {
+          drag.blockedPrimary = true;
+          return;
+        }
+      }
+      drag.blockedPrimary = false;
+
+      hit.row.classList.add("drag-over");
+      const targetIdx = calcInsertionIndex(hit.container, moveEv.clientX, moveEv.clientY);
+      placePlaceholderWithFlip(drag, hit.zone, targetIdx, hit.container);
+    }
+
+    function finish() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+
+      if (!started) {
+        if (info.type === "move" && info.fromZone === "hidden") {
+          if (!displayCfg.secondary.includes(info.token)) {
+            animateDndMutation(() => {
+              displayCfg.secondary.push(info.token);
+              renderDndBoard();
+            });
+            scheduleSaveLayout();
+          }
+        } else if (info.type === "new-sep") {
+          animateDndMutation(() => {
+            displayCfg.secondary.push(info.token);
+            renderDndBoard();
+          });
+          scheduleSaveLayout();
+        }
+        return;
+      }
+
+      document.body.classList.remove("is-dragging");
+      document.querySelectorAll(".dnd-row.drag-over").forEach((r) => r.classList.remove("drag-over"));
+
+      const finalDrag = drag;
+      activeDrag = null;
+
+      if (finalDrag.blockedPrimary) {
+        showToast(tr().guardPrimary, false);
+      }
+
+      const commit = () => {
+        finalDrag.ghost.remove();
+        finalDrag.placeholder.remove();
+        if (finalDrag.curZone) {
+          const draft = computeDraftDisplay(finalDrag, finalDrag.curZone, finalDrag.curIndex);
+          if (draft) {
+            const changed =
+              JSON.stringify(draft.primary) !== JSON.stringify(displayCfg.primary) ||
+              JSON.stringify(draft.secondary) !== JSON.stringify(displayCfg.secondary);
+            displayCfg.primary = draft.primary;
+            displayCfg.secondary = draft.secondary;
+            renderDndBoard();
+            if (changed) scheduleSaveLayout();
+            return;
+          }
+        }
+        renderDndBoard();
+      };
+
+      if (finalDrag.placeholder.parentElement) {
+        const dest = finalDrag.placeholder.getBoundingClientRect();
+        finalDrag.ghost.style.transition = "transform 150ms cubic-bezier(0.2, 0.85, 0.25, 1), opacity 150ms ease";
+        finalDrag.ghost.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1)`;
+        setTimeout(commit, 155);
+      } else {
+        finalDrag.ghost.style.transition = "opacity 120ms ease, transform 120ms ease";
+        finalDrag.ghost.style.opacity = "0";
+        setTimeout(commit, 125);
+      }
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  }
+
+  function setupDropZones() {
+    document.querySelectorAll(".sep-add[data-new-sep]").forEach((pill) => {
+      const sepToken = pill.dataset.newSep;
+      pill.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        startPointerDrag(ev, {
+          type: "new-sep",
+          token: sepToken,
+          fromZone: "palette",
+          fromIndex: -1,
+          sourceEl: pill,
+        });
+      });
+    });
+  }
+
+  function scheduleSaveLayout() {
+    if (saveLayoutTimer) clearTimeout(saveLayoutTimer);
+    saveLayoutTimer = setTimeout(async () => {
+      try {
+        await callTool("feishu_settings_update", {
+          set: { mention_display: displayCfg }
+        });
+        showToast(tr().toastLayoutSaved, true);
+      } catch (err) {
+        showToast(tr().toastLayoutFail(err.message), false);
+      }
+    }, 260);
+  }
+
+  function renderAuthCard(s) {
+    const t = tr();
+    const auth = s.auth;
+    const authorized = Boolean(auth.authorized);
+    const name = auth.user_name || t.signedOutName;
+
+    const av = document.getElementById("avatar");
+    av.textContent = Array.from(name)[0] || "F";
+    av.className = "avatar" + (authorized ? "" : " warn");
+
+    document.getElementById("user-name").textContent = name;
+    const badge = document.getElementById("auth-badge");
+    badge.className = "badge " + (authorized ? "badge-ok" : "badge-warn");
+    badge.innerHTML = '<span class="dot"></span>' + (authorized ? t.badgeAuth : t.badgeUnauth);
+
+    const sub = authorized
+      ? t.cachedSub(s.cached_people ?? 0, s.cached_chats ?? 0, auth.user_open_id)
+      : (!auth.cli_installed ? t.cliMissing : (auth.error || t.authHint));
+    document.getElementById("user-sub").textContent = sub;
+    document.getElementById("btn-login").textContent = authorized ? t.btnReauth : t.btnAuth;
+
+    currentMissingScopes = auth.missing_scopes || [];
+    const missBar = document.getElementById("missing-scopes-bar");
+    if (authorized && currentMissingScopes.length > 0) {
+      document.getElementById("missing-scopes-text").textContent = currentMissingScopes.join(" · ");
+      missBar.classList.remove("hidden");
+    } else {
+      missBar.classList.add("hidden");
+    }
+  }
+
+  function renderState(s) {
+    if (!s || !s.auth) return;
+    lastSnapshot = s;
+    const auth = s.auth;
+    const cfg = s.config || {};
+
+    if (cfg.language && ["auto", "zh", "en"].includes(cfg.language)) {
+      languagePref = cfg.language;
+    }
+    if (cfg.default_limit) document.getElementById("input-limit").value = String(cfg.default_limit);
+    if (cfg.mention_display) {
+      displayCfg = {
+        primary: Array.isArray(cfg.mention_display.primary) ? [...cfg.mention_display.primary] : [...DEFAULT_DISPLAY.primary],
+        secondary: Array.isArray(cfg.mention_display.secondary) ? [...cfg.mention_display.secondary] : [...DEFAULT_DISPLAY.secondary],
+        preview_max_chars: Number(cfg.mention_display.preview_max_chars) || DEFAULT_DISPLAY.preview_max_chars,
+        exclude_muted: Boolean(cfg.mention_display.exclude_muted),
+      };
+    }
+    if (Array.isArray(s.preview_samples) && s.preview_samples.length > 0) {
+      previewSamples = s.preview_samples;
+    }
+
+    applyStaticI18n();
+
+    if (Boolean(auth.authorized) && (auth.missing_scopes || []).length === 0 && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      document.getElementById("qr-card").classList.add("hidden");
+      showToast(tr().toastAuthReady, true);
+    }
+  }
+
+  async function refreshStatus() {
+    try {
+      const res = await callTool("feishu_open_settings", {});
+      if (res?.structuredContent) renderState(res.structuredContent);
+    } catch (err) {
+      showToast(tr().toastReadFail(err.message), false);
+    }
+  }
+
+  async function startAuthorize(scopes) {
+    showToast(tr().toastQrLoading, true);
+    try {
+      const res = await callTool("feishu_authorize", scopes ? { scopes } : {});
+      const sc = res?.structuredContent;
+      if (sc && sc.verification_url) {
+        currentLoginUrl = sc.verification_url;
+        document.getElementById("qr-open-link").href = sc.verification_url;
+        document.getElementById("qr-note").textContent = sc.note || tr().qrNoteDefault;
+        const qrImg = document.getElementById("qr-img");
+        if (sc.qr_data_url) {
+          qrImg.src = sc.qr_data_url;
+          qrImg.classList.remove("hidden");
+        } else {
+          qrImg.classList.add("hidden");
+        }
+        const codeWrap = document.getElementById("qr-code-wrap");
+        if (sc.user_code) {
+          document.getElementById("qr-code").textContent = sc.user_code;
+          codeWrap.classList.remove("hidden");
+        } else {
+          codeWrap.classList.add("hidden");
+        }
+        document.getElementById("qr-card").classList.remove("hidden");
+        showToast(tr().toastQrReady, true);
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(refreshStatus, 2500);
+        reportSize();
+      } else {
+        showToast(res?.content?.[0]?.text || tr().toastAuthStarted, !res?.isError);
+      }
+    } catch (err) {
+      showToast(tr().toastAuthFail(err.message), false);
+    }
+  }
+
+  async function saveSetting(values, okMsg) {
+    try {
+      await callTool("feishu_settings_update", { set: values });
+      showToast(okMsg, true);
+      await refreshStatus();
+    } catch (err) {
+      showToast(tr().toastSaveFail(err.message), false);
+    }
+  }
+
+  async function setLanguage(next) {
+    languagePref = next;
+    applyStaticI18n();
+    try {
+      await callTool("feishu_settings_update", {
+        set: { language: next, host_locale: hostLocale }
+      });
+      showToast(tr().toastLangSaved, true);
+    } catch (err) {
+      showToast(tr().toastSaveFail(err.message), false);
+    }
+  }
+
+  document.getElementById("btn-refresh").onclick = refreshStatus;
+  document.getElementById("btn-login").onclick = () => startAuthorize(null);
+  document.getElementById("btn-grant-scopes").onclick = () => startAuthorize(currentMissingScopes.join(" "));
+  document.getElementById("btn-cancel-qr").onclick = () => {
+    document.getElementById("qr-card").classList.add("hidden");
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    reportSize();
+  };
+  document.getElementById("qr-open-link").onclick = (ev) => {
+    if (currentLoginUrl) {
+      ev.preventDefault();
+      postRpcRequest("ui/open-link", { url: currentLoginUrl }, 8000).catch(() => {
+        window.open(currentLoginUrl, "_blank", "noopener,noreferrer");
+      });
+    }
+  };
+  document.getElementById("btn-copy-link").onclick = async () => {
+    if (!currentLoginUrl) return;
+    try {
+      await navigator.clipboard.writeText(currentLoginUrl);
+      showToast(tr().toastCopied, true);
+    } catch {
+      showToast(tr().toastCopyFail, false);
+    }
+  };
+  document.getElementById("btn-sync").onclick = async () => {
+    showToast(tr().toastSyncing, true);
+    try {
+      const res = await callTool("feishu_probe", {});
+      showToast(res?.content?.[0]?.text || tr().toastSyncDone, !res?.isError);
+      await refreshStatus();
+    } catch (err) {
+      showToast(tr().toastSyncFail(err.message), false);
+    }
+  };
+  document.getElementById("btn-save-limit").onclick = () => {
+    const n = Math.max(1, Math.min(200, Number.parseInt(document.getElementById("input-limit").value, 10) || 30));
+    saveSetting({ default_limit: n }, tr().toastLimitSaved(n));
+  };
+  document.getElementById("btn-reset-layout").onclick = () => {
+    displayCfg = structuredClone(DEFAULT_DISPLAY);
+    renderDndBoard();
+    scheduleSaveLayout();
+  };
+  document.getElementById("chk-exclude-muted").onchange = (ev) => {
+    displayCfg.exclude_muted = Boolean(ev.target.checked);
+    scheduleSaveLayout();
+  };
+  document.getElementById("input-preview-chars").oninput = (ev) => {
+    const zhChars = Math.max(5, Math.min(60, Number.parseInt(ev.target.value, 10) || 17));
+    displayCfg.preview_max_chars = zhChars * 2;
+    renderPreview();
+    scheduleSaveLayout();
+  };
+  document.getElementById("lang-auto").onclick = () => setLanguage("auto");
+  document.getElementById("lang-zh").onclick = () => setLanguage("zh");
+  document.getElementById("lang-en").onclick = () => setLanguage("en");
+
+  setupDropZones();
+  applyStaticI18n();
+})();
+</script>
+</body>
+</html>
