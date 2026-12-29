@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "feishu": {
+    "lark_contact": {
       "command": "node",
       "args": ["./bin/launcher.mjs"],
       "cwd": ".",

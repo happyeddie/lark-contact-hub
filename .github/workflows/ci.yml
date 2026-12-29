@@ -44,6 +44,6 @@ jobs:
             const mcp = JSON.parse(fs.readFileSync("plugins/lark-contact-hub/.mcp.json", "utf8"));
             if (!mp.plugins?.[0]?.source?.path) throw new Error("invalid marketplace.json");
             if (!pj.version) throw new Error("invalid plugin.json");
-            if (!mcp.mcpServers?.feishu) throw new Error("invalid .mcp.json");
+            if (!mcp.mcpServers?.lark_contact) throw new Error("invalid .mcp.json");
             console.log("Manifests OK:", pj.name, pj.version);
           '

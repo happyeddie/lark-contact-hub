@@ -5,7 +5,7 @@ description: Search Feishu/Lark contacts and group chats (including Chinese piny
 
 # Lark Contact Skill
 
-Use the bundled `feishu` MCP server tools (`feishu_read_conversation`, `feishu_send_message`, `feishu_find_contact`, `feishu_list_chat_members`, `feishu_open_settings`, `feishu_auth_status`, `feishu_authorize`, `feishu_probe`, `feishu_settings_read`, `feishu_settings_update`) for all Feishu/Lark operations.
+Use the bundled `lark_contact` MCP server tools (`feishu_read_conversation`, `feishu_send_message`, `feishu_find_contact`, `feishu_list_chat_members`, `feishu_open_settings`, `feishu_auth_status`, `feishu_authorize`, `feishu_probe`, `feishu_settings_read`, `feishu_settings_update`) for all Feishu/Lark operations.
 
 ## Identity & Mention URIs
 
