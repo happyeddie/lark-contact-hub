@@ -109,6 +109,7 @@ Pick a contact or group via `@LarkContact` in Codex and ask naturally:
 
 - `@LarkContact[Alex] Summarize what he sent me recently`
 - `@LarkContact[Release Group] Draft today's release update and send it as a Feishu card`
+- `@LarkContact[Alex] Recall the last message I sent him`
 - `@LarkContact[Product Review] List the members of this group`
 - `Open Feishu settings and check my authorization status`
 
@@ -124,6 +125,7 @@ Pick a contact or group via `@LarkContact` in Codex and ask naturally:
 | `feishu_find_contact` | Hybrid search for contacts & groups by name, pinyin, initials, email, or `#group` |
 | `feishu_read_conversation` | Read recent messages of a private or group conversation as the authorized user |
 | `feishu_send_message` | Send plain text or an agent-designed Feishu Card JSON 2.0 message as the authorized user |
+| `feishu_recall_message` | Recall (withdraw) a previously sent message by `message_id` as the authorized user |
 | `feishu_list_chat_members` | List group chat members and cache them locally |
 | `feishu_auth_status` / `feishu_authorize` / `feishu_probe` | Check auth/scopes, trigger Device Flow QR/browser login, and sync contacts & previews |
 

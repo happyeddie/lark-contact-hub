@@ -3,7 +3,7 @@ use crate::config::{
 };
 use crate::feishu::{
     AuthStatus, ConversationTarget, DeviceLoginStart, LarkBackend, ReadConversationResult,
-    SendMessageResult,
+    RecallMessageResult, SendMessageResult,
 };
 use crate::store::{
     CandidateKind, CandidateRow, DirectoryStore, PersonRecord, RefKind, SearchScope, now_ms,
@@ -729,6 +729,24 @@ impl HubService {
         }
         self.notify_resources_changed();
         Ok(sent)
+    }
+
+    pub async fn recall_message(
+        self: &Arc<Self>,
+        message_id: &str,
+    ) -> Result<RecallMessageResult> {
+        let trimmed = message_id.trim();
+        if trimmed.is_empty() {
+            bail!("message_id 不能为空");
+        }
+        let cfg = self.config();
+        let res = self.backend.recall_message(&cfg, trimmed).await?;
+        self.notify_resources_changed();
+        let svc = Arc::clone(self);
+        tokio::spawn(async move {
+            svc.refresh_live_recent(5).await;
+        });
+        Ok(res)
     }
 
     pub async fn list_chat_members(

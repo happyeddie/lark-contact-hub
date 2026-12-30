@@ -111,6 +111,7 @@ git push origin v0.1.0
 
 - `@LarkContact[张三] 看看他最近发了什么，帮我总结一下要点`
 - `@LarkContact[项目对接群] 帮我整理今天的发布进展，用飞书卡片发到群里`
+- `@LarkContact[张三] 把我刚才发给他的那条消息撤回`
 - `@LarkContact[产品评审群] 列出群里的成员`
 - `打开飞书设置面板检查一下授权状态`
 
@@ -126,6 +127,7 @@ git push origin v0.1.0
 | `feishu_find_contact` | 按姓名、拼音、首字母、邮箱或 `#群名` 混合搜索联系人与群聊 |
 | `feishu_read_conversation` | 以个人身份读取私聊或群聊最近历史消息 |
 | `feishu_send_message` | 以个人身份发送纯文本或 Agent 自主设计的飞书卡片 JSON 2.0 |
+| `feishu_recall_message` | 以个人身份按 `message_id` 撤回已发送的消息（支持刚发消息与会话历史消息） |
 | `feishu_list_chat_members` | 列出群成员并写入本地缓存 |
 | `feishu_auth_status` / `feishu_authorize` / `feishu_probe` | 检查授权与缺失权限、发起扫码/浏览器个人授权、同步最近联系人与消息预览 |
 

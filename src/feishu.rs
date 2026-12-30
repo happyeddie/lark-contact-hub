@@ -68,6 +68,11 @@ pub struct SendMessageResult {
     pub format: MessageFormat,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecallMessageResult {
+    pub message_id: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum RecentConversation {
     Person(PersonRecord),
@@ -883,6 +888,36 @@ impl LarkBackend {
             format,
         })
     }
+
+    /// Recall (withdraw) a sent message strictly as the authorized personal user
+    /// (`lark-cli im messages delete --message-id <id> --as user --yes`).
+    /// Requires `im:message` or `im:message:recall` and is subject to Feishu's recall window.
+    pub async fn recall_message(
+        &self,
+        cfg: &AppConfig,
+        message_id: &str,
+    ) -> Result<RecallMessageResult> {
+        let id = message_id.trim();
+        if id.is_empty() {
+            bail!("message_id 不能为空");
+        }
+        let args = [
+            "im",
+            "messages",
+            "delete",
+            "--message-id",
+            id,
+            "--as",
+            "user",
+            "--yes",
+            "--format",
+            "json",
+        ];
+        let _ = self.run_cli(cfg, &args).await?;
+        Ok(RecallMessageResult {
+            message_id: id.to_string(),
+        })
+    }
 }
 
 pub fn build_card_content(text: &str) -> String {
@@ -1089,6 +1124,9 @@ fn message_sort_ts(msg: &Value) -> i64 {
 }
 
 fn format_message_preview(msg: &Value) -> String {
+    if msg.get("deleted").and_then(|x| x.as_bool()) == Some(true) {
+        return "[已撤回]".to_string();
+    }
     let msg_type = msg
         .get("msg_type")
         .or_else(|| msg.get("type"))
@@ -1167,8 +1205,26 @@ fn render_messages(
         };
 
         let ts = format_ts(message_sort_ts(msg));
-        let text = extract_message_text(msg).replace('\n', "\n    ");
-        lines.push(format!("[{ts}] {from}: {text}"));
+        let msg_id = msg
+            .get("message_id")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty());
+        let deleted = msg
+            .get("deleted")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
+        let raw_text = extract_message_text(msg);
+        let text = if deleted {
+            "[已撤回]".to_string()
+        } else {
+            raw_text.replace('\n', "\n    ")
+        };
+        if let Some(mid) = msg_id {
+            lines.push(format!("[{ts}] [{mid}] {from}: {text}"));
+        } else {
+            lines.push(format!("[{ts}] {from}: {text}"));
+        }
     }
     lines.join("\n")
 }
@@ -1269,4 +1325,36 @@ fn extract_message_text(msg: &Value) -> String {
         }
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_messages_includes_message_id_and_handles_recalled() {
+        let items = vec![
+            json!({
+                "message_id": "om_test_001",
+                "msg_type": "text",
+                "content": "{\"text\":\"hello world\"}",
+                "create_time": "1735540000000",
+                "sender": { "id": "ou_me", "sender_type": "user" },
+                "deleted": false
+            }),
+            json!({
+                "message_id": "om_test_002",
+                "msg_type": "text",
+                "content": "{\"text\":\"old\"}",
+                "create_time": "1735540060000",
+                "sender": { "id": "ou_me", "sender_type": "user" },
+                "deleted": true
+            }),
+        ];
+        let names = HashMap::new();
+        let rendered = render_messages(&items, &names, Some("ou_me"));
+        assert!(rendered.contains("[om_test_001] 我: hello world"));
+        assert!(rendered.contains("[om_test_002] 我: [已撤回]"));
+        assert_eq!(format_message_preview(&items[1]), "[已撤回]");
+    }
 }

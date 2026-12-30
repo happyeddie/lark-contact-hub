@@ -30,6 +30,11 @@ Sending Messages:
 - When the user asks to send as a Feishu card (e.g. "用飞书卡片发送"), freely design a Feishu Card JSON 2.0 (`schema: "2.0"`) object tailored to the content and pass it via `card` (you may freely choose whether to include a `header`/color `template`/`subtitle`/`text_tag_list`, `markdown`, `hr`, `column_set`, `table`, `collapsible_panel`, link `button`, etc.; avoid bot-callback actions since messages are sent as the personal user). Or pass `format: "card"` with `text` for a minimalist Markdown card.
 - Never claim a message was delivered unless `feishu_send_message` succeeds and returns a `message_id`.
 
+Recalling Messages:
+- Only call `feishu_recall_message` when the user explicitly asks to recall/withdraw a message.
+- Obtain the exact `message_id` (`om_...`) from a prior `feishu_send_message` response or by calling `feishu_read_conversation` first (each rendered line includes `[om_...]`). If multiple candidate messages could match, list them and ask the user to confirm before recalling.
+- Recalling runs strictly as the personal user (`--as user`), so only messages sent by the user (or permitted by group owner/admin rules) within Feishu's recall window can be withdrawn.
+
 Settings & Personal Authorization:
 - When the user asks to configure Feishu, check authorization, or log in with QR code / one-click auth, call `feishu_open_settings` (renders the interactive settings & QR auth UI inline).
 - If a scope such as `im:message.send_as_user` is missing, call `feishu_open_settings` or `feishu_authorize` and share the verification URL & code."#;
@@ -367,6 +372,7 @@ fn localize_preview(raw: &str, lang: ResolvedLang) -> String {
         "[视频]" => "[Video]".to_string(),
         "[表情]" => "[Sticker]".to_string(),
         "[合并转发]" => "[Forwarded]".to_string(),
+        "[已撤回]" => "[Recalled]".to_string(),
         "[消息]" => "[Message]".to_string(),
         other => other.to_string(),
     }
@@ -968,6 +974,37 @@ pub async fn dispatch_tool(service: &Arc<HubService>, name: &str, args: Value) -
             }
         }
 
+        "feishu_recall_message" => {
+            let message_id = args
+                .get("message_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            match service.recall_message(message_id).await {
+                Ok(recalled) => {
+                    let msg = if en {
+                        format!("Recalled message (message_id: {}).", recalled.message_id)
+                    } else {
+                        format!("已撤回消息（message_id: {}）。", recalled.message_id)
+                    };
+                    json!({
+                        "content": [{ "type": "text", "text": msg }],
+                        "structuredContent": {
+                            "message_id": recalled.message_id,
+                            "recalled": true
+                        }
+                    })
+                }
+                Err(e) => text_result(
+                    if en {
+                        format!("Recall failed: {e}")
+                    } else {
+                        format!("撤回失败：{e}")
+                    },
+                    true,
+                ),
+            }
+        }
+
         "feishu_list_chat_members" => {
             let target = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
             match service.list_chat_members(target).await {
@@ -1243,6 +1280,29 @@ pub fn tool_definitions(lang: ResolvedLang) -> Vec<Value> {
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,
+                "openWorldHint": true
+            }
+        }),
+        json!({
+            "name": "feishu_recall_message",
+            "title": if en { "Recall Feishu Message" } else { "撤回飞书消息" },
+            "description": "Recall (withdraw) a previously sent Feishu message as the authorized personal user (`--as user`). Obtain `message_id` (`om_...`) from `feishu_send_message` or `feishu_read_conversation`. Only call when the user explicitly requests recalling a specific message. Subject to Feishu sender/admin permissions and tenant recall time limits.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message_id": {
+                        "type": "string",
+                        "description": "The Feishu message ID to recall (e.g. `om_...`), returned by `feishu_send_message` or shown in `feishu_read_conversation`."
+                    }
+                },
+                "required": ["message_id"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": if en { "Recall Feishu Message" } else { "撤回飞书消息" },
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
                 "openWorldHint": true
             }
         }),
@@ -1552,5 +1612,45 @@ mod tests {
                 .starts_with("[Image]\u{00A0}\u{00A0}")
         );
         assert_eq!(items_en[1]["title"], "DM · 张三");
+
+        // 5. Verify feishu_recall_message tool schema & empty message_id validation
+        let tools_res = handle_jsonrpc(
+            &svc,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/list",
+                "params": {}
+            }),
+        )
+        .await
+        .unwrap();
+        let tools = tools_res
+            .pointer("/result/tools")
+            .and_then(|v| v.as_array())
+            .unwrap();
+        let recall_tool = tools
+            .iter()
+            .find(|t| t["name"] == "feishu_recall_message")
+            .expect("feishu_recall_message tool registered");
+        assert_eq!(
+            recall_tool.pointer("/annotations/destructiveHint"),
+            Some(&Value::Bool(true))
+        );
+        let recall_err = handle_jsonrpc(
+            &svc,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "feishu_recall_message",
+                    "arguments": { "message_id": "   " }
+                }
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(recall_err.pointer("/result/isError"), Some(&Value::Bool(true)));
     }
 }

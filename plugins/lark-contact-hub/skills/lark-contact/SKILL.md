@@ -5,7 +5,7 @@ description: Search Feishu/Lark contacts and group chats (including Chinese piny
 
 # Lark Contact Skill
 
-Use the bundled `lark_contact` MCP server tools (`feishu_read_conversation`, `feishu_send_message`, `feishu_find_contact`, `feishu_list_chat_members`, `feishu_open_settings`, `feishu_auth_status`, `feishu_authorize`, `feishu_probe`, `feishu_settings_read`, `feishu_settings_update`) for all Feishu/Lark operations.
+Use the bundled `lark_contact` MCP server tools (`feishu_read_conversation`, `feishu_send_message`, `feishu_recall_message`, `feishu_find_contact`, `feishu_list_chat_members`, `feishu_open_settings`, `feishu_auth_status`, `feishu_authorize`, `feishu_probe`, `feishu_settings_read`, `feishu_settings_update`) for all Feishu/Lark operations.
 
 ## Identity & Mention URIs
 
@@ -28,6 +28,13 @@ Use the bundled `lark_contact` MCP server tools (`feishu_read_conversation`, `fe
   - Do not require a header banner if a clean minimal card fits better; do not include bot-callback interactive actions (messages are sent as personal user, not a bot with a webhook).
   - For a quick minimalist Markdown card, passing `format: "card"` with `text` also works.
 - Never claim delivery unless `feishu_send_message` succeeds and returns a `message_id`.
+
+## Recalling Messages
+
+- Only call `feishu_recall_message` when the user **explicitly** asks to recall/withdraw a message.
+- Pass the exact `message_id` (`om_...`) returned by `feishu_send_message` or read from `feishu_read_conversation` (each message line includes `[om_...]`).
+- If it is ambiguous which message to recall, list the candidate messages (time + snippet + `message_id`) and ask the user to confirm before calling `feishu_recall_message`.
+- Recall executes as the authorized personal user (`lark-cli im messages delete --as user --yes`) and is subject to Feishu's recall time window and sender/group-admin permissions.
 
 ## Settings & Personal Authorization (`lark-cli`)
 
