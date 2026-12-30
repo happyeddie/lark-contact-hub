@@ -9,6 +9,31 @@ pub const DEFAULT_PREVIEW_MAX_CHARS: usize = 34;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum SyncMode {
+    #[default]
+    Background,
+    Realtime,
+}
+
+impl SyncMode {
+    pub fn parse_loose(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "background" | "bg" | "auto" | "后台" | "后台更新" => Some(Self::Background),
+            "realtime" | "real_time" | "live" | "实时" | "实时更新" => Some(Self::Realtime),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Realtime => "realtime",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Language {
     #[default]
     Auto,
@@ -196,6 +221,7 @@ pub struct AppConfig {
     pub lark_profile: Option<String>,
     pub default_limit: usize,
     pub language: Language,
+    pub sync_mode: SyncMode,
     pub mention_display: MentionDisplayConfig,
 }
 
@@ -206,6 +232,7 @@ impl Default for AppConfig {
             lark_profile: None,
             default_limit: DEFAULT_LIMIT,
             language: Language::Auto,
+            sync_mode: SyncMode::Background,
             mention_display: MentionDisplayConfig::default(),
         }
     }

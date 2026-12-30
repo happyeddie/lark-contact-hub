@@ -345,6 +345,17 @@
   <div class="card">
     <div class="row">
       <div>
+        <div style="font-weight:500;" data-i18n="syncModeTitle">联系人更新方式</div>
+        <div id="sync-mode-sub" class="meta" data-i18n="syncModeSubBg">后台每 45 秒静默刷新，敲 @LarkContact 毫秒级秒出</div>
+      </div>
+      <div class="seg">
+        <button id="sync-bg" type="button" data-i18n="syncModeBg">后台更新</button>
+        <button id="sync-rt" type="button" data-i18n="syncModeRt">实时更新</button>
+      </div>
+    </div>
+    <div class="div"></div>
+    <div class="row">
+      <div>
         <div style="font-weight:500;" data-i18n="langTitle">界面语言 / Language</div>
         <div class="meta" data-i18n="langSub">默认自动跟随 Codex / 系统语言，切换后立即生效</div>
       </div>
@@ -381,6 +392,7 @@
   let lastSnapshot = null;
 
   let languagePref = "auto"; // "auto" | "zh" | "en"
+  let syncModePref = "background"; // "background" | "realtime"
   let hostLocale = (navigator.language || "zh-CN");
   let activeLang = hostLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
 
@@ -417,6 +429,13 @@
       optPreviewLen: "消息预览字数",
       optPreviewUnit: "字",
       secPrefs: "通用与会话",
+      syncModeTitle: "联系人更新方式",
+      syncModeBg: "后台更新",
+      syncModeRt: "实时更新",
+      syncModeSubBg: "后台每 45 秒静默刷新，敲 @LarkContact 毫秒级秒出",
+      syncModeSubRt: "每次触发 @LarkContact 时实时拉取最新会话与消息（约 1 秒，超时回退缓存）",
+      toastSyncModeBg: "已切换为「后台更新」：后台定时静默刷新，输入秒出",
+      toastSyncModeRt: "已切换为「实时更新」：每次输入 @LarkContact 时实时拉取最新数据",
       langTitle: "界面语言 / Language",
       langSub: "默认自动跟随 Codex / 系统语言，切换后立即生效",
       langAuto: "自动",
@@ -496,6 +515,13 @@
       optPreviewLen: "Preview length",
       optPreviewUnit: "ch",
       secPrefs: "General & Conversations",
+      syncModeTitle: "Contact refresh mode",
+      syncModeBg: "Background",
+      syncModeRt: "Real-time",
+      syncModeSubBg: "Refreshes silently every 45s in background for instant @LarkContact results",
+      syncModeSubRt: "Fetches live contacts & latest messages on every @LarkContact trigger (~1s, cache fallback)",
+      toastSyncModeBg: "Switched to Background refresh (45s silent sync, instant popup)",
+      toastSyncModeRt: "Switched to Real-time refresh (live fetch on each @LarkContact trigger)",
       langTitle: "Language / 界面语言",
       langSub: "Follows Codex / OS locale by default; switches immediately",
       langAuto: "Auto",
@@ -569,6 +595,10 @@
     document.getElementById("lang-auto").classList.toggle("active", languagePref === "auto");
     document.getElementById("lang-zh").classList.toggle("active", languagePref === "zh");
     document.getElementById("lang-en").classList.toggle("active", languagePref === "en");
+    document.getElementById("sync-bg").classList.toggle("active", syncModePref === "background");
+    document.getElementById("sync-rt").classList.toggle("active", syncModePref === "realtime");
+    document.getElementById("sync-mode-sub").textContent =
+      syncModePref === "realtime" ? t.syncModeSubRt : t.syncModeSubBg;
     if (lastSnapshot) {
       renderAuthCard(lastSnapshot);
     }
@@ -1381,6 +1411,9 @@
     if (cfg.language && ["auto", "zh", "en"].includes(cfg.language)) {
       languagePref = cfg.language;
     }
+    if (cfg.sync_mode && ["background", "realtime"].includes(cfg.sync_mode)) {
+      syncModePref = cfg.sync_mode;
+    }
     if (cfg.default_limit) document.getElementById("input-limit").value = String(cfg.default_limit);
     if (cfg.mention_display) {
       displayCfg = {
@@ -1472,6 +1505,17 @@
     }
   }
 
+  async function setSyncMode(next) {
+    syncModePref = next;
+    applyStaticI18n();
+    try {
+      await callTool("feishu_settings_update", { set: { sync_mode: next } });
+      showToast(next === "realtime" ? tr().toastSyncModeRt : tr().toastSyncModeBg, true);
+    } catch (err) {
+      showToast(tr().toastSaveFail(err.message), false);
+    }
+  }
+
   document.getElementById("btn-refresh").onclick = refreshStatus;
   document.getElementById("btn-login").onclick = () => startAuthorize(null);
   document.getElementById("btn-grant-scopes").onclick = () => startAuthorize(currentMissingScopes.join(" "));
@@ -1529,6 +1573,8 @@
   document.getElementById("lang-auto").onclick = () => setLanguage("auto");
   document.getElementById("lang-zh").onclick = () => setLanguage("zh");
   document.getElementById("lang-en").onclick = () => setLanguage("en");
+  document.getElementById("sync-bg").onclick = () => setSyncMode("background");
+  document.getElementById("sync-rt").onclick = () => setSyncMode("realtime");
 
   setupDropZones();
   applyStaticI18n();

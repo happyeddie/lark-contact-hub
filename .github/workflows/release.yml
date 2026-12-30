@@ -21,21 +21,17 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            target: aarch64-apple-darwin
+            targets: "aarch64-apple-darwin, x86_64-apple-darwin"
             bin: lark-contact-hub
-            asset: lark-contact-hub-darwin-arm64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            bin: lark-contact-hub
-            asset: lark-contact-hub-darwin-x64
+            artifact: lark-contact-hub-macos
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
+            targets: "x86_64-pc-windows-msvc"
             bin: lark-contact-hub.exe
-            asset: lark-contact-hub-windows-x64.exe
+            artifact: lark-contact-hub-windows
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            targets: "x86_64-unknown-linux-gnu"
             bin: lark-contact-hub
-            asset: lark-contact-hub-linux-x64
+            artifact: lark-contact-hub-linux
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -54,31 +50,38 @@ jobs:
             exit 1
           fi
 
-      - name: Install Rust target
+      - name: Install Rust targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.artifact }}
 
-      - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Stage release artifact
+      - name: Build and stage release binaries
         shell: bash
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
-          ls -lh "dist/${{ matrix.asset }}"
+          for target in $(printf '%s' "${{ matrix.targets }}" | tr ',' ' '); do
+            cargo build --release --target "$target"
+            case "$target" in
+              aarch64-apple-darwin)     asset="lark-contact-hub-darwin-arm64" ;;
+              x86_64-apple-darwin)      asset="lark-contact-hub-darwin-x64" ;;
+              x86_64-pc-windows-msvc)   asset="lark-contact-hub-windows-x64.exe" ;;
+              x86_64-unknown-linux-gnu) asset="lark-contact-hub-linux-x64" ;;
+              *) echo "Unknown target: $target"; exit 1 ;;
+            esac
+            cp "target/$target/release/${{ matrix.bin }}" "dist/$asset"
+            ls -lh "dist/$asset"
+          done
 
-      - name: Upload build artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          name: ${{ matrix.artifact }}
+          path: dist/lark-contact-hub-*
           if-no-files-found: error
 
   publish:

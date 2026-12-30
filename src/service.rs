@@ -1,4 +1,4 @@
-use crate::config::{AppConfig, MessageFormat, ResolvedLang, load_config, save_config};
+use crate::config::{AppConfig, MessageFormat, ResolvedLang, SyncMode, load_config, save_config};
 use crate::feishu::{
     AuthStatus, ConversationTarget, DeviceLoginStart, LarkBackend, ReadConversationResult,
     SendMessageResult,
@@ -16,6 +16,10 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 const LIVE_SYNC_MIN_GAP_MS: i64 = 20_000;
+const REALTIME_SYNC_MIN_GAP_MS: i64 = 5_000;
+const REALTIME_EMPTY_BUDGET_MS: u64 = 1_800;
+const REALTIME_SEARCH_BUDGET_MS: u64 = 1_200;
+const BACKGROUND_SEARCH_BUDGET_MS: u64 = 260;
 const FULL_SYNC_TTL_MS: i64 = 15 * 60 * 1000;
 
 pub struct HubService {
@@ -25,6 +29,7 @@ pub struct HubService {
     pub store: DirectoryStore,
     pub backend: LarkBackend,
     live_sync_in_flight: AtomicBool,
+    live_sync_done: tokio::sync::Notify,
     last_live_sync_ms: AtomicI64,
 }
 
@@ -40,6 +45,7 @@ impl HubService {
             store,
             backend,
             live_sync_in_flight: AtomicBool::new(false),
+            live_sync_done: tokio::sync::Notify::new(),
             last_live_sync_ms: AtomicI64::new(0),
         })
     }
@@ -76,18 +82,25 @@ impl HubService {
     }
 
     /// Background startup warmup + near-real-time periodic sync loop:
-    /// - Runs a fast top-active + latest-message refresh on startup and every 45s while authorized.
-    /// - Runs a full directory sync whenever full cache is older than 15 minutes.
+    /// - In `SyncMode::Background`: refreshes top active chats every 45s and full directory every 15m.
+    /// - In `SyncMode::Realtime`: skips periodic polling (only warms up once if local cache is empty);
+    ///   switching mode in Settings takes effect dynamically on the next tick.
     pub async fn run_background_sync_loop(self: Arc<Self>) {
         let st = self.auth_status().await;
         if let Some(ref oid) = st.user_open_id {
             self.store.set_self_open_id(oid);
         }
         if st.authorized {
-            if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
+            let mode = self.config().sync_mode;
+            let (p, c) = self.store.counts();
+            if mode == SyncMode::Background {
+                if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
+                    let _ = self.sync_directory().await;
+                } else {
+                    self.refresh_live_recent(18).await;
+                }
+            } else if p == 0 && c == 0 {
                 let _ = self.sync_directory().await;
-            } else {
-                self.refresh_live_recent(18).await;
             }
         }
 
@@ -97,6 +110,9 @@ impl HubService {
 
         loop {
             tick.tick().await;
+            if self.config().sync_mode != SyncMode::Background {
+                continue;
+            }
             if self.self_open_id().is_none() {
                 let st = self.auth_status().await;
                 if !st.authorized {
@@ -132,11 +148,31 @@ impl HubService {
         self.refresh_recent_previews(preview_count).await;
         self.last_live_sync_ms.store(now_ms(), Ordering::Release);
         self.live_sync_in_flight.store(false, Ordering::Release);
+        self.live_sync_done.notify_waiters();
     }
 
-    fn live_sync_stale(&self) -> bool {
+    /// Wait for an active or newly started live refresh within `budget_ms` (used by `SyncMode::Realtime`).
+    async fn refresh_live_recent_with_budget(self: &Arc<Self>, preview_count: usize, budget_ms: u64) {
+        if self.live_sync_in_flight.load(Ordering::Acquire) {
+            let notified = self.live_sync_done.notified();
+            let _ = tokio::time::timeout(Duration::from_millis(budget_ms), notified).await;
+            return;
+        }
+        let svc = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            svc.refresh_live_recent(preview_count).await;
+        });
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _ = handle.await;
+            let _ = tx.send(());
+        });
+        let _ = tokio::time::timeout(Duration::from_millis(budget_ms), rx).await;
+    }
+
+    fn live_sync_stale(&self, min_gap_ms: i64) -> bool {
         let last = self.last_live_sync_ms.load(Ordering::Acquire);
-        now_ms() - last >= LIVE_SYNC_MIN_GAP_MS
+        now_ms() - last >= min_gap_ms
     }
 
     pub async fn auth_status(&self) -> AuthStatus {
@@ -165,19 +201,31 @@ impl HubService {
         self.store.query_candidates(query, scope, 30)
     }
 
-    /// Fast Codex composer `@-mention` search with a 260ms online soft-budget so
-    /// the composer popup stays under 300ms while warming the local cache in the background.
+    /// Fast Codex composer `@-mention` search:
+    /// - `SyncMode::Background`: returns local cache immediately (`< 2ms`) for empty queries
+    ///   (with 20s debounced background refresh) and uses a 260ms soft-budget for keyword search.
+    /// - `SyncMode::Realtime`: performs a live fetch on every trigger (5s debounce, 1.8s soft
+    ///   budget for empty list / 1.2s for keyword search) and falls back to cache on timeout.
     pub async fn mention_search(self: &Arc<Self>, query: &str) -> Vec<CandidateRow> {
         let trimmed = query.trim();
-        let local = self.store.query_candidates(trimmed, SearchScope::All, 20);
+        let mode = self.config().sync_mode;
 
         if trimmed.is_empty() || trimmed == "#" {
+            if mode == SyncMode::Realtime {
+                if self.live_sync_stale(REALTIME_SYNC_MIN_GAP_MS) {
+                    self.refresh_live_recent_with_budget(10, REALTIME_EMPTY_BUDGET_MS)
+                        .await;
+                }
+                return self.store.query_candidates(trimmed, SearchScope::All, 20);
+            }
+
+            let local = self.store.query_candidates(trimmed, SearchScope::All, 20);
             if !self.store.chats_fresh(FULL_SYNC_TTL_MS) {
                 let svc = Arc::clone(self);
                 tokio::spawn(async move {
                     let _ = svc.sync_directory().await;
                 });
-            } else if self.live_sync_stale() {
+            } else if self.live_sync_stale(LIVE_SYNC_MIN_GAP_MS) {
                 let svc = Arc::clone(self);
                 tokio::spawn(async move {
                     svc.refresh_live_recent(18).await;
@@ -186,8 +234,15 @@ impl HubService {
             return local;
         }
 
-        // Race online hybrid search against a tight 260ms budget; if slower, return local
-        // hits immediately while letting the background query finish warming the cache.
+        let local = self.store.query_candidates(trimmed, SearchScope::All, 20);
+        let budget_ms = if mode == SyncMode::Realtime {
+            REALTIME_SEARCH_BUDGET_MS
+        } else {
+            BACKGROUND_SEARCH_BUDGET_MS
+        };
+
+        // Race online hybrid search against soft budget; if slower, return local hits
+        // while letting the background query finish warming the cache.
         let svc = Arc::clone(self);
         let q_owned = trimmed.to_string();
         let handle = tokio::spawn(async move { svc.search_hybrid(&q_owned, SearchScope::All).await });
@@ -199,7 +254,7 @@ impl HubService {
             }
         });
 
-        match tokio::time::timeout(Duration::from_millis(260), rx).await {
+        match tokio::time::timeout(Duration::from_millis(budget_ms), rx).await {
             Ok(Ok(merged)) if !merged.is_empty() => merged.into_iter().take(20).collect(),
             _ => local,
         }

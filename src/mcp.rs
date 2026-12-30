@@ -1,4 +1,4 @@
-use crate::config::{Language, MentionDisplayConfig, ResolvedLang};
+use crate::config::{Language, MentionDisplayConfig, ResolvedLang, SyncMode};
 use crate::service::HubService;
 use crate::store::{CandidateKind, CandidateRow, SearchScope, conversation_uri, now_ms};
 use anyhow::Result;
@@ -507,6 +507,10 @@ fn handle_settings_update(service: &Arc<HubService>, args: Value) -> Value {
         .get("language")
         .and_then(|v| v.as_str())
         .and_then(Language::parse_loose);
+    let sync_mode = src
+        .get("sync_mode")
+        .and_then(|v| v.as_str())
+        .and_then(SyncMode::parse_loose);
     let mention_display: Option<MentionDisplayConfig> = src
         .get("mention_display")
         .and_then(|v| serde_json::from_value::<MentionDisplayConfig>(v.clone()).ok())
@@ -523,6 +527,9 @@ fn handle_settings_update(service: &Arc<HubService>, args: Value) -> Value {
         if let Some(lang) = language {
             c.language = lang;
         }
+        if let Some(sm) = sync_mode {
+            c.sync_mode = sm;
+        }
         if let Some(md) = mention_display {
             c.mention_display = md;
         }
@@ -537,9 +544,10 @@ fn handle_settings_update(service: &Arc<HubService>, args: Value) -> Value {
             let en = service.resolved_lang().is_en();
             let msg = if en {
                 format!(
-                    "Settings saved (default_limit={}, language={})",
+                    "Settings saved (default_limit={}, language={}, sync_mode={})",
                     updated.default_limit,
-                    updated.language.as_str()
+                    updated.language.as_str(),
+                    updated.sync_mode.as_str()
                 )
             } else {
                 format!("设置已保存：默认读取条数={}", updated.default_limit)
@@ -550,6 +558,7 @@ fn handle_settings_update(service: &Arc<HubService>, args: Value) -> Value {
                     "values": {
                         "default_limit": updated.default_limit,
                         "language": updated.language.as_str(),
+                        "sync_mode": updated.sync_mode.as_str(),
                         "mention_display": updated.mention_display
                     }
                 }
@@ -1103,6 +1112,7 @@ pub fn tool_definitions(lang: ResolvedLang) -> Vec<Value> {
                         "properties": {
                             "default_limit": { "type": "integer", "minimum": 1, "maximum": 200 },
                             "language": { "type": "string", "enum": ["auto", "zh", "en"] },
+                            "sync_mode": { "type": "string", "enum": ["background", "realtime"] },
                             "host_locale": { "type": "string" },
                             "mention_display": { "type": "object" }
                         },
@@ -1420,7 +1430,7 @@ mod tests {
                 "method": "tools/call",
                 "params": {
                     "name": "feishu_settings_update",
-                    "arguments": { "set": { "default_limit": 50 } }
+                    "arguments": { "set": { "default_limit": 50, "sync_mode": "realtime" } }
                 }
             }),
         )
@@ -1432,6 +1442,14 @@ mod tests {
                 .and_then(|v| v.as_u64()),
             Some(50)
         );
+        assert_eq!(
+            upd_res
+                .pointer("/result/structuredContent/values/sync_mode")
+                .and_then(|v| v.as_str()),
+            Some("realtime")
+        );
+        // Restore background mode for mention_search test so unit test stays offline/instant
+        svc.update_config(|c| c.sync_mode = SyncMode::Background).unwrap();
 
         // 4. Verify mention search returns resource_links in both Zh and En
         svc.store.set_self_open_id("ou_self_001");
