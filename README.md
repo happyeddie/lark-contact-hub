@@ -46,20 +46,30 @@ lark-cli config init --new
 
 > 个人授权与 `im:message.send_as_user` 权限既可在终端运行 `lark-cli auth login --domain im,contact --scope im:message.send_as_user`，也可以装好插件后直接点 Codex 插件页的 **`授权与设置` → 一键授权** 完成。
 
-### 2. 安装 Codex 插件（推荐：GitHub 市场直接安装，无需装 Rust）
+### 2. 一行命令安装 / 升级（推荐：无需 Rust，不依赖 `codex` 命令）
 
-支持 **macOS（Apple Silicon / Intel）** 与 **Windows（x64 / ARM64）**，首次启动会自动从 GitHub Releases 下载对应平台的预编译单二进制并缓存到本地：
+支持 **macOS（Apple Silicon / Intel）** 与 **Windows（x64 / ARM64）**，无论本机是只装了 ChatGPT / Codex 桌面端，还是已装 `codex` CLI，均可直接执行（安装与升级都是同一条命令；首次启动自动从 GitHub Releases 下载对应平台单二进制）：
 
+**macOS / Linux：**
 ```bash
-codex plugin marketplace add levelio/lark-contact-hub --ref main
-codex plugin add lark-contact-hub@lark-contact-hub
+curl -fsSL https://raw.githubusercontent.com/levelio/lark-contact-hub/main/scripts/install.sh | sh
 ```
 
-> 团队管理员也可在 OpenAI Admin Console（`Workspace > Plugins > Import marketplace`）直接导入 `levelio/lark-contact-hub`，全员可见并自动同步更新。
+**Windows (PowerShell)：**
+```powershell
+irm https://raw.githubusercontent.com/levelio/lark-contact-hub/main/scripts/install.ps1 | iex
+```
 
-安装完成后 **重启 Codex**：
+> 如果本机已安装 `codex` CLI，也可以直接用原生命令：
+> ```bash
+> codex plugin marketplace add levelio/lark-contact-hub --ref main
+> codex plugin add lark-contact-hub@lark-contact-hub
+> ```
+> 团队管理员亦可在 OpenAI Admin Console（`Workspace > Plugins > Import marketplace`）直接导入 `levelio/lark-contact-hub`。
+
+安装完成后 **重启 Codex / ChatGPT 桌面端**：
 - 在输入框输入 **`@LarkContact`** 搜索并选中飞书联系人或群聊；
-- 在插件详情页点击 **`授权与设置`** 管理个人授权、同步状态与候选行显示样式。
+- 在插件详情页点击 **`授权与设置`** 管理个人授权、同步方式（后台更新 / 实时更新）与候选行显示样式。
 
 ### 3. 本地源码编译安装（开发者）
 
@@ -147,6 +157,8 @@ lark-contact-hub/
 │   ├── assets/feishu.svg             # 插件与输入框图标
 │   └── skills/lark-contact/SKILL.md  # Codex Agent 操作与卡片设计规范
 ├── scripts/
+│   ├── install.sh                    # macOS / Linux 一行安装与升级（免 Rust、免 codex CLI）
+│   ├── install.ps1                   # Windows PowerShell 一行安装与升级（免 Rust、免 codex CLI）
 │   ├── install-codex-plugin.sh       # macOS / Linux 本地源码编译安装
 │   ├── install-codex-plugin.ps1      # Windows 本地源码编译安装
 │   └── uninstall-codex-plugin.sh     # 卸载本地插件与配置注册

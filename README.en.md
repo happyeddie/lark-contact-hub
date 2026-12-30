@@ -46,20 +46,30 @@ lark-cli config init --new
 
 > You can authorize in the terminal (`lark-cli auth login --domain im,contact --scope im:message.send_as_user`) or directly via **`Auth & Settings` → Authorize** inside Codex after installing the plugin.
 
-### 2. Install via GitHub Marketplace (Recommended — No Rust Required)
+### 2. One-Line Install / Upgrade (Recommended — No Rust or `codex` CLI Required)
 
-Works on **macOS (Apple Silicon / Intel)** and **Windows (x64 / ARM64)**. On first launch, the cross-platform launcher automatically downloads and caches the matching prebuilt binary from GitHub Releases:
+Works on **macOS (Apple Silicon / Intel)** and **Windows (x64 / ARM64)** whether you use the ChatGPT / Codex Desktop app alone or also have `codex` CLI installed. The same command handles both fresh installs and upgrades; on first launch the launcher automatically downloads and caches the matching prebuilt binary from GitHub Releases:
 
+**macOS / Linux:**
 ```bash
-codex plugin marketplace add levelio/lark-contact-hub --ref main
-codex plugin add lark-contact-hub@lark-contact-hub
+curl -fsSL https://raw.githubusercontent.com/levelio/lark-contact-hub/main/scripts/install.sh | sh
 ```
 
-> Workspace admins can also import `levelio/lark-contact-hub` in the OpenAI Admin Console (`Workspace > Plugins > Import marketplace`) for automatic team-wide distribution and updates.
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/levelio/lark-contact-hub/main/scripts/install.ps1 | iex
+```
 
-**Restart Codex**, then:
+> If you already have the `codex` CLI on `PATH`, you can also use native commands directly:
+> ```bash
+> codex plugin marketplace add levelio/lark-contact-hub --ref main
+> codex plugin add lark-contact-hub@lark-contact-hub
+> ```
+> Workspace admins can also import `levelio/lark-contact-hub` in the OpenAI Admin Console (`Workspace > Plugins > Import marketplace`).
+
+**Restart Codex / ChatGPT Desktop**, then:
 - Type **`@LarkContact`** in the Codex composer to pick Feishu contacts and group chats;
-- Open plugin details and click **`Auth & Settings`** to manage authorization, sync, and mention row layout.
+- Open plugin details and click **`Auth & Settings`** to manage authorization, refresh mode (Background / Real-time), and mention row layout.
 
 ### 3. Local Source Build & Install (Developers)
 
@@ -145,6 +155,8 @@ lark-contact-hub/
 │   ├── assets/feishu.svg             # Plugin & composer icon
 │   └── skills/lark-contact/SKILL.md  # Agent workflow & Feishu Card 2.0 guidelines
 ├── scripts/
+│   ├── install.sh                    # macOS / Linux one-line install & upgrade (no Rust / no codex CLI)
+│   ├── install.ps1                   # Windows PowerShell one-line install & upgrade
 │   ├── install-codex-plugin.sh       # macOS / Linux local source build & install
 │   ├── install-codex-plugin.ps1      # Windows local source build & install
 │   └── uninstall-codex-plugin.sh     # Remove local plugin & config entries
