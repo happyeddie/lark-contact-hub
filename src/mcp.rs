@@ -1055,7 +1055,7 @@ pub fn tool_definitions(lang: ResolvedLang) -> Vec<Value> {
                 "title": mention_title,
                 "readOnlyHint": true,
                 "destructiveHint": false,
-                "idempotentHint": true,
+                "idempotentHint": false,
                 "openWorldHint": true
             }
         }),

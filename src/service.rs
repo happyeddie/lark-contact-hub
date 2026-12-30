@@ -1,4 +1,6 @@
-use crate::config::{AppConfig, MessageFormat, ResolvedLang, SyncMode, load_config, save_config};
+use crate::config::{
+    AppConfig, MessageFormat, ResolvedLang, SyncMode, load_config, save_config, settings_path,
+};
 use crate::feishu::{
     AuthStatus, ConversationTarget, DeviceLoginStart, LarkBackend, ReadConversationResult,
     SendMessageResult,
@@ -13,18 +15,19 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 const LIVE_SYNC_MIN_GAP_MS: i64 = 20_000;
 const REALTIME_SYNC_MIN_GAP_MS: i64 = 3_000;
 const REALTIME_EMPTY_BUDGET_MS: u64 = 4_500;
-const REALTIME_SEARCH_BUDGET_MS: u64 = 2_500;
+const REALTIME_SEARCH_BUDGET_MS: u64 = 3_200;
 const BACKGROUND_SEARCH_BUDGET_MS: u64 = 260;
 const FULL_SYNC_TTL_MS: i64 = 15 * 60 * 1000;
 
 pub struct HubService {
     pub data_dir: PathBuf,
     config: RwLock<AppConfig>,
+    config_mtime: RwLock<Option<SystemTime>>,
     host_locale: RwLock<Option<String>>,
     pub store: DirectoryStore,
     pub backend: LarkBackend,
@@ -36,11 +39,15 @@ pub struct HubService {
 impl HubService {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let cfg = load_config(&data_dir);
+        let cfg_mtime = std::fs::metadata(settings_path(&data_dir))
+            .and_then(|m| m.modified())
+            .ok();
         let store = DirectoryStore::open(&data_dir);
         let backend = LarkBackend::new(data_dir.clone());
         Arc::new(Self {
             data_dir,
             config: RwLock::new(cfg),
+            config_mtime: RwLock::new(cfg_mtime),
             host_locale: RwLock::new(None),
             store,
             backend,
@@ -58,12 +65,23 @@ impl HubService {
     }
 
     pub fn resolved_lang(&self) -> ResolvedLang {
-        let lang = self.config.read().unwrap().language;
+        let lang = self.config().language;
         let host = self.host_locale.read().unwrap().clone();
         lang.resolve(host.as_deref())
     }
 
+    /// Return current config, automatically hot-reloading `settings.json` if modified
+    /// by another concurrent Codex MCP process.
     pub fn config(&self) -> AppConfig {
+        let disk_mtime = std::fs::metadata(settings_path(&self.data_dir))
+            .and_then(|m| m.modified())
+            .ok();
+        if disk_mtime.is_some() && disk_mtime != *self.config_mtime.read().unwrap() {
+            let fresh = load_config(&self.data_dir);
+            *self.config.write().unwrap() = fresh.clone();
+            *self.config_mtime.write().unwrap() = disk_mtime;
+            return fresh;
+        }
         self.config.read().unwrap().clone()
     }
 
@@ -74,6 +92,10 @@ impl HubService {
             g.clone()
         };
         save_config(&self.data_dir, &updated)?;
+        let new_mtime = std::fs::metadata(settings_path(&self.data_dir))
+            .and_then(|m| m.modified())
+            .ok();
+        *self.config_mtime.write().unwrap() = new_mtime;
         Ok(updated)
     }
 
@@ -268,11 +290,30 @@ impl HubService {
             BACKGROUND_SEARCH_BUDGET_MS
         };
 
-        // Race online hybrid search against soft budget; if slower, return local hits
-        // while letting the background query finish warming the cache.
+        // Race online hybrid search (+ latest preview refresh for top matched chats in realtime mode)
+        // against soft budget; if slower, return local hits while background finishes warming cache.
         let svc = Arc::clone(self);
         let q_owned = trimmed.to_string();
-        let handle = tokio::spawn(async move { svc.search_hybrid(&q_owned, SearchScope::All).await });
+        let is_realtime = mode == SyncMode::Realtime;
+        let handle: tokio::task::JoinHandle<Result<Vec<CandidateRow>>> = tokio::spawn(async move {
+            let merged = svc.search_hybrid(&q_owned, SearchScope::All).await?;
+            if is_realtime && !merged.is_empty() {
+                let preview_ids: Vec<String> = merged
+                    .iter()
+                    .filter_map(|r| match r.kind {
+                        CandidateKind::Chat => Some(r.id.clone()),
+                        CandidateKind::Person => r.p2p_chat_id.clone(),
+                    })
+                    .filter(|s| !s.is_empty())
+                    .take(5)
+                    .collect();
+                if !preview_ids.is_empty() {
+                    svc.refresh_previews_for_ids(preview_ids, 5).await;
+                    return Ok(svc.store.query_candidates(&q_owned, SearchScope::All, 20));
+                }
+            }
+            Ok(merged)
+        });
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -283,7 +324,11 @@ impl HubService {
 
         match tokio::time::timeout(Duration::from_millis(budget_ms), rx).await {
             Ok(Ok(merged)) if !merged.is_empty() => merged.into_iter().take(20).collect(),
-            _ => local,
+            _ => {
+                // Re-read store in case incremental previews already arrived before timeout
+                let updated = self.store.query_candidates(trimmed, SearchScope::All, 20);
+                if !updated.is_empty() { updated } else { local }
+            }
         }
     }
 

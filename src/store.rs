@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::time::SystemTime;
 
 pub const PERSON_PREFIX: &str = "feishu:user/";
 pub const CHAT_PREFIX: &str = "feishu:chat/";
@@ -243,12 +244,14 @@ pub fn relative_age(ts_ms: Option<i64>, now: i64) -> Option<String> {
 
 pub struct DirectoryStore {
     file: PathBuf,
+    file_mtime: RwLock<Option<SystemTime>>,
     state: RwLock<WorkspaceState>,
 }
 
 impl DirectoryStore {
     pub fn open(data_dir: &Path) -> Self {
         let file = state_path(data_dir);
+        let file_mtime = fs::metadata(&file).and_then(|m| m.modified()).ok();
         let state = fs::read_to_string(&file)
             .ok()
             .and_then(|raw| serde_json::from_str::<WorkspaceState>(&raw).ok())
@@ -258,7 +261,20 @@ impl DirectoryStore {
             });
         Self {
             file,
+            file_mtime: RwLock::new(file_mtime),
             state: RwLock::new(state),
+        }
+    }
+
+    fn reload_if_changed(&self) {
+        let disk_mtime = fs::metadata(&self.file).and_then(|m| m.modified()).ok();
+        if disk_mtime.is_some() && disk_mtime != *self.file_mtime.read().unwrap() {
+            if let Ok(raw) = fs::read_to_string(&self.file)
+                && let Ok(fresh) = serde_json::from_str::<WorkspaceState>(&raw)
+            {
+                *self.state.write().unwrap() = fresh;
+                *self.file_mtime.write().unwrap() = disk_mtime;
+            }
         }
     }
 
@@ -267,6 +283,8 @@ impl DirectoryStore {
         state.version = 1;
         state.updated_at = now_ms();
         let _ = write_private_json(&self.file, state);
+        let new_mtime = fs::metadata(&self.file).and_then(|m| m.modified()).ok();
+        *self.file_mtime.write().unwrap() = new_mtime;
     }
 
     fn clamp_chars(opt: &mut Option<String>, max_chars: usize) {
@@ -334,6 +352,7 @@ impl DirectoryStore {
     }
 
     pub fn counts(&self) -> (usize, usize) {
+        self.reload_if_changed();
         let g = self.state.read().unwrap();
         (g.people.len(), g.chats.len())
     }
@@ -837,6 +856,7 @@ impl DirectoryStore {
         scope: SearchScope,
         limit: usize,
     ) -> Vec<CandidateRow> {
+        self.reload_if_changed();
         let g = self.state.read().unwrap();
         let now = now_ms();
         let trimmed = raw_query.trim();
