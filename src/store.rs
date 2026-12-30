@@ -930,16 +930,11 @@ impl DirectoryStore {
                         (Some(a), Some(b)) => Some(a.max(b)),
                         (a, b) => a.or(b),
                     };
-                    if let Some(ts) = eff_ts {
-                        let key = (
-                            0,
-                            std::cmp::Reverse(ts),
-                            p.active_rank.unwrap_or(usize::MAX),
-                            idx,
-                        );
+                    if let Some(rank) = p.active_rank {
+                        let key = (0, std::cmp::Reverse(eff_ts.unwrap_or(0)), rank, idx);
                         recent_items.push((key, person_to_row(p, CandidateSection::Recent, 120)));
-                    } else if let Some(rank) = p.active_rank {
-                        let key = (1, std::cmp::Reverse(0), rank, idx);
+                    } else if let Some(ts) = eff_ts {
+                        let key = (1, std::cmp::Reverse(ts), usize::MAX, idx);
                         recent_items.push((key, person_to_row(p, CandidateSection::Recent, 100)));
                     } else if p.chat_recency_hint {
                         let key = (2, std::cmp::Reverse(0), idx, idx);
@@ -956,16 +951,11 @@ impl DirectoryStore {
                         (Some(a), Some(b)) => Some(a.max(b)),
                         (a, b) => a.or(b),
                     };
-                    if let Some(ts) = eff_ts {
-                        let key = (
-                            0,
-                            std::cmp::Reverse(ts),
-                            c.active_rank.unwrap_or(usize::MAX),
-                            idx,
-                        );
+                    if let Some(rank) = c.active_rank {
+                        let key = (0, std::cmp::Reverse(eff_ts.unwrap_or(0)), rank, idx);
                         recent_items.push((key, chat_to_row(c, CandidateSection::Recent, 120)));
-                    } else if let Some(rank) = c.active_rank {
-                        let key = (1, std::cmp::Reverse(0), rank, idx);
+                    } else if let Some(ts) = eff_ts {
+                        let key = (1, std::cmp::Reverse(ts), usize::MAX, idx);
                         recent_items.push((key, chat_to_row(c, CandidateSection::Recent, 100)));
                     } else {
                         other_chats.push(chat_to_row(c, CandidateSection::Chats, 50));

@@ -16,9 +16,9 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 const LIVE_SYNC_MIN_GAP_MS: i64 = 20_000;
-const REALTIME_SYNC_MIN_GAP_MS: i64 = 5_000;
-const REALTIME_EMPTY_BUDGET_MS: u64 = 1_800;
-const REALTIME_SEARCH_BUDGET_MS: u64 = 1_200;
+const REALTIME_SYNC_MIN_GAP_MS: i64 = 3_000;
+const REALTIME_EMPTY_BUDGET_MS: u64 = 4_500;
+const REALTIME_SEARCH_BUDGET_MS: u64 = 2_500;
 const BACKGROUND_SEARCH_BUDGET_MS: u64 = 260;
 const FULL_SYNC_TTL_MS: i64 = 15 * 60 * 1000;
 
@@ -128,7 +128,9 @@ impl HubService {
     }
 
     /// Lightweight near-real-time sync (deduplicated via `live_sync_in_flight`):
-    /// fetches only page 1 (top 30 active chats) + latest 1 message for top `preview_count` chats.
+    /// fetches only page 1 (top active chats) + latest 1 message for the top `preview_count`
+    /// chats in a single high-concurrency wave, prioritizing the exact fresh chat IDs returned
+    /// by Feishu so newly active chats immediately appear at the top.
     pub async fn refresh_live_recent(&self, preview_count: usize) {
         if self
             .live_sync_in_flight
@@ -138,14 +140,39 @@ impl HubService {
             return;
         }
         let cfg = self.config();
+        let page_size = preview_count.max(15).min(30);
+        let mut fresh_chat_ids: Vec<String> = Vec::new();
         if let Ok(top) = self
             .backend
-            .list_recent_conversations_paged(&cfg, 1, 30)
+            .list_recent_conversations_paged(&cfg, 1, page_size)
             .await
         {
+            for item in &top {
+                match item {
+                    crate::feishu::RecentConversation::Chat(c) => {
+                        if !c.chat_id.is_empty() {
+                            fresh_chat_ids.push(c.chat_id.clone());
+                        }
+                    }
+                    crate::feishu::RecentConversation::Person(p) => {
+                        if let Some(ref cid) = p.p2p_chat_id
+                            && !cid.is_empty()
+                        {
+                            fresh_chat_ids.push(cid.clone());
+                        }
+                    }
+                }
+                if fresh_chat_ids.len() >= preview_count {
+                    break;
+                }
+            }
             self.store.apply_live_top_conversations(top);
         }
-        self.refresh_recent_previews(preview_count).await;
+        if fresh_chat_ids.is_empty() {
+            self.refresh_recent_previews(preview_count).await;
+        } else {
+            self.refresh_previews_for_ids(fresh_chat_ids, 10).await;
+        }
         self.last_live_sync_ms.store(now_ms(), Ordering::Release);
         self.live_sync_in_flight.store(false, Ordering::Release);
         self.live_sync_done.notify_waiters();
@@ -359,15 +386,21 @@ impl HubService {
     }
 
     /// Concurrently fetch the single latest message (preview + timestamp) for the top
-    /// `max_chats` recently active conversations with bounded concurrency so `@飞书通讯`
-    /// renders instant cached previews like `[图片]  19:02`.
+    /// `max_chats` recently active conversations.
     pub async fn refresh_recent_previews(&self, max_chats: usize) {
-        let cfg = self.config();
         let chat_ids = self.store.top_recent_chat_ids(max_chats);
+        self.refresh_previews_for_ids(chat_ids, 8).await;
+    }
+
+    /// Concurrently fetch the single latest message for a specific list of `chat_ids`
+    /// with bounded `concurrency`, updating the store incrementally as responses return
+    /// so even partial results are immediately visible if a caller hits its soft budget.
+    pub async fn refresh_previews_for_ids(&self, chat_ids: Vec<String>, concurrency: usize) {
         if chat_ids.is_empty() {
             return;
         }
-        let sem = Arc::new(tokio::sync::Semaphore::new(6));
+        let cfg = self.config();
+        let sem = Arc::new(tokio::sync::Semaphore::new(concurrency.max(1)));
         let mut set = tokio::task::JoinSet::new();
         for cid in chat_ids {
             let permit_sem = Arc::clone(&sem);
@@ -387,13 +420,11 @@ impl HubService {
                 }
             });
         }
-        let mut updates = Vec::new();
         while let Some(res) = set.join_next().await {
             if let Ok(Some(item)) = res {
-                updates.push(item);
+                self.store.update_last_messages(vec![item]);
             }
         }
-        self.store.update_last_messages(updates);
     }
 
     pub async fn resolve_target(&self, raw: &str) -> Result<ConversationTarget> {
