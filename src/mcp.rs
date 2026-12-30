@@ -39,23 +39,50 @@ pub async fn run_stdio_mcp(service: Arc<HubService>) -> Result<()> {
     let stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
     let mut lines = BufReader::new(stdin).lines();
-    while let Some(line) = lines.next_line().await? {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let req: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(e) => {
-                let err = jsonrpc_error(Value::Null, -32700, format!("parse error: {e}"));
-                stdout.write_all(format!("{err}\n").as_bytes()).await?;
-                stdout.flush().await?;
-                continue;
+    let mut changes = service.subscribe_resources_changed();
+    let mut initialized = false;
+
+    loop {
+        tokio::select! {
+            maybe_line = lines.next_line() => {
+                let Some(line) = maybe_line? else {
+                    break;
+                };
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let req: Value = match serde_json::from_str(trimmed) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let err = jsonrpc_error(Value::Null, -32700, format!("parse error: {e}"));
+                        stdout.write_all(format!("{err}\n").as_bytes()).await?;
+                        stdout.flush().await?;
+                        continue;
+                    }
+                };
+                let is_inited = req.get("method").and_then(|v| v.as_str()) == Some("notifications/initialized");
+                if let Some(resp) = handle_jsonrpc(&service, req).await {
+                    stdout.write_all(format!("{resp}\n").as_bytes()).await?;
+                    stdout.flush().await?;
+                } else if is_inited {
+                    while changes.try_recv().is_ok() {}
+                    initialized = true;
+                }
             }
-        };
-        if let Some(resp) = handle_jsonrpc(&service, req).await {
-            stdout.write_all(format!("{resp}\n").as_bytes()).await?;
-            stdout.flush().await?;
+            ev = changes.recv(), if initialized => {
+                match ev {
+                    Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let note = json!({
+                            "jsonrpc": "2.0",
+                            "method": "notifications/resources/list_changed"
+                        });
+                        stdout.write_all(format!("{note}\n").as_bytes()).await?;
+                        stdout.flush().await?;
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {}
+                }
+            }
         }
     }
     Ok(())
@@ -87,7 +114,7 @@ pub async fn handle_jsonrpc(service: &Arc<HubService>, req: Value) -> Option<Val
                 "protocolVersion": requested,
                 "capabilities": {
                     "tools": { "listChanged": false },
-                    "resources": { "listChanged": false },
+                    "resources": { "listChanged": true },
                     "prompts": { "listChanged": false },
                     "extensions": {
                         "openai/mentions": {

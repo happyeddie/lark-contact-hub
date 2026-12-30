@@ -34,6 +34,7 @@ pub struct HubService {
     live_sync_in_flight: AtomicBool,
     live_sync_done: tokio::sync::Notify,
     last_live_sync_ms: AtomicI64,
+    resources_changed_tx: tokio::sync::broadcast::Sender<()>,
 }
 
 impl HubService {
@@ -44,6 +45,7 @@ impl HubService {
             .ok();
         let store = DirectoryStore::open(&data_dir);
         let backend = LarkBackend::new(data_dir.clone());
+        let (resources_changed_tx, _) = tokio::sync::broadcast::channel(16);
         Arc::new(Self {
             data_dir,
             config: RwLock::new(cfg),
@@ -54,7 +56,16 @@ impl HubService {
             live_sync_in_flight: AtomicBool::new(false),
             live_sync_done: tokio::sync::Notify::new(),
             last_live_sync_ms: AtomicI64::new(0),
+            resources_changed_tx,
         })
+    }
+
+    pub fn notify_resources_changed(&self) {
+        let _ = self.resources_changed_tx.send(());
+    }
+
+    pub fn subscribe_resources_changed(&self) -> tokio::sync::broadcast::Receiver<()> {
+        self.resources_changed_tx.subscribe()
     }
 
     pub fn set_host_locale(&self, locale: &str) {
@@ -198,6 +209,7 @@ impl HubService {
         self.last_live_sync_ms.store(now_ms(), Ordering::Release);
         self.live_sync_in_flight.store(false, Ordering::Release);
         self.live_sync_done.notify_waiters();
+        self.notify_resources_changed();
     }
 
     /// Wait for an active or newly started live refresh within `budget_ms` (used by `SyncMode::Realtime`).
@@ -427,6 +439,7 @@ impl HubService {
         }
         self.refresh_recent_previews(28).await;
         self.last_live_sync_ms.store(now_ms(), Ordering::Release);
+        self.notify_resources_changed();
         Ok(self.store.counts())
     }
 
@@ -714,6 +727,7 @@ impl HubService {
                     .update_last_messages(vec![((*cid).clone(), preview, sent_now)]);
             }
         }
+        self.notify_resources_changed();
         Ok(sent)
     }
 
