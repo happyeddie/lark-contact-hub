@@ -263,10 +263,9 @@ impl HubService {
     }
 
     /// Fast Codex composer `@-mention` search:
-    /// - `SyncMode::Background`: returns local cache immediately (`< 2ms`) for empty queries
-    ///   (with 20s debounced background refresh) and uses a 260ms soft-budget for keyword search.
-    /// - `SyncMode::Realtime`: performs a live fetch on every trigger (5s debounce, 1.8s soft
-    ///   budget for empty list / 1.2s for keyword search) and falls back to cache on timeout.
+    /// - Background mode returns cached keyword hits immediately and waits up to
+    ///   260 ms for online matches on a miss.
+    /// - Realtime mode waits for live results within its existing time budgets.
     pub async fn mention_search(self: &Arc<Self>, query: &str) -> Vec<CandidateRow> {
         let trimmed = query.trim();
         let mode = self.config().sync_mode;
@@ -302,8 +301,7 @@ impl HubService {
             BACKGROUND_SEARCH_BUDGET_MS
         };
 
-        // Race online hybrid search (+ latest preview refresh for top matched chats in realtime mode)
-        // against soft budget; if slower, return local hits while background finishes warming cache.
+        // Start the online lookup even on a cache hit so later searches see new matches.
         let svc = Arc::clone(self);
         let q_owned = trimmed.to_string();
         let is_realtime = mode == SyncMode::Realtime;
@@ -326,6 +324,11 @@ impl HubService {
             }
             Ok(merged)
         });
+
+        if !is_realtime && !local.is_empty() {
+            // Dropping the JoinHandle detaches the refresh without cancelling it.
+            return local;
+        }
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -761,5 +764,41 @@ impl HubService {
         let members = self.backend.list_chat_members(&cfg, &target.id).await?;
         self.store.merge_people(members.clone());
         Ok((target, members))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::{Context, Poll, Waker};
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn only_background_keyword_hits_return_before_online_search_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = HubService::new(dir.path().to_owned());
+        svc.store.touch_person("ou_1", Some("张三"), Some("oc_1"));
+        svc.store.touch_chat("oc_2", Some("研发组"));
+        svc.store
+            .update_last_messages(vec![("oc_1".into(), "收到".into(), 1234)]);
+
+        // Poll once without yielding to the spawned CLI task. No network or timing assumptions.
+        let first_poll = |query: &str| {
+            std::pin::pin!(svc.mention_search(query)).poll(&mut Context::from_waker(Waker::noop()))
+        };
+        let Poll::Ready(people) = first_poll("zs") else {
+            panic!("cached pinyin hit waited for the network");
+        };
+        assert_eq!(people[0].id, "ou_1");
+        assert_eq!(people[0].last_message_preview.as_deref(), Some("收到"));
+        assert_eq!(people[0].last_message_at, Some(1234));
+        let Poll::Ready(groups) = first_poll("#研发") else {
+            panic!("cached group hit waited for the network");
+        };
+        assert_eq!(groups[0].id, "oc_2");
+        assert!(first_poll("unknown").is_pending());
+
+        svc.update_config(|cfg| cfg.sync_mode = SyncMode::Realtime)
+            .unwrap();
+        assert!(first_poll("zs").is_pending());
     }
 }
